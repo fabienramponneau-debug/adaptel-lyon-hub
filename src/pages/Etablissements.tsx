@@ -49,6 +49,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "sonner";
 import { useUserView } from "@/contexts/UserViewContext";
+import { matchesPortfolioSearch, portfolioCommercialId, readPortfolioPages } from "@/lib/portfolio";
 import {
   searchCitySuggestions,
   CitySuggestion,
@@ -90,10 +91,13 @@ type PortfolioView = "mine" | "history";
 
 export default function Etablissements() {
   const { selectedUserId, selectedUserLabel, loadingUserView } =
-    useUserView() as any;
+    useUserView();
+  const commercialId = portfolioCommercialId(selectedUserId);
 
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadSequence = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [portfolioView, setPortfolioView] = useState<PortfolioView>("mine");
@@ -155,13 +159,9 @@ export default function Etablissements() {
   });
 
   // debounce recherche globale portefeuille
-  const tRef = useRef<number | null>(null);
   useEffect(() => {
-    if (tRef.current) clearTimeout(tRef.current);
-    tRef.current = window.setTimeout(
-      () => setQDeb(q.trim().toLowerCase()),
-      220
-    );
+    const timeout = window.setTimeout(() => setQDeb(q), 220);
+    return () => window.clearTimeout(timeout);
   }, [q]);
 
   // Fetch data
@@ -174,50 +174,46 @@ export default function Etablissements() {
   }, [loadingUserView, fStatut, portfolioView, selectedUserId]);
 
   async function fetchRows() {
+    const sequence = ++loadSequence.current;
     setLoading(true);
+    setLoadFailed(false);
 
-    let query = supabase
-      .from("establishments")
-      .select(
-        `
-        id, nom, ville, code_postal, statut, actif, commercial_id,
-        groupe:groupe_id(valeur),
-        secteur:secteur_id(valeur),
-        activite:activite_id(valeur)
-      `
-      )
-      .order("nom", { ascending: true });
+    const queryPage = (from: number, to: number) => {
+      let query = supabase
+        .from("establishments")
+        .select(`
+          id, nom, ville, code_postal, statut, actif, commercial_id,
+          groupe:groupe_id(valeur),
+          secteur:secteur_id(valeur),
+          activite:activite_id(valeur)
+        `)
+        .order("nom", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to)
+        .eq("actif", fStatut !== "archived");
 
-    // Le portefeuille courant reste distinct de la base historique partagée.
-    // On ne duplique aucune fiche : les actions passées restent attachées au
-    // même établissement, quel que soit le commercial qui les consulte.
-    if (selectedUserId) {
-      query =
-        portfolioView === "mine"
-          ? query.eq("commercial_id", selectedUserId)
-          : query.or(
-              `commercial_id.neq.${selectedUserId},commercial_id.is.null`
-            );
-    }
-
-    // Filtrage actif / archivé
-    if (fStatut === "archived") {
-      query = query.eq("actif", false);
-    } else {
-      query = query.eq("actif", true);
-      if (fStatut !== "all") {
+      if (commercialId) {
+        query = portfolioView === "mine"
+          ? query.eq("commercial_id", commercialId)
+          : query.or(`commercial_id.neq.${commercialId},commercial_id.is.null`);
+      }
+      if (fStatut !== "all" && fStatut !== "archived") {
         query = query.eq("statut", fStatut);
       }
-    }
 
-    const { data, error } = await query;
-
-    if (!error && data) {
-      setRows(data as any[]);
-    } else {
-      setRows([]);
+      return query;
+    };
+    try {
+      const data = await readPortfolioPages(queryPage);
+      if (sequence === loadSequence.current) setRows(data);
+    } catch {
+      if (sequence === loadSequence.current) {
+        setRows([]);
+        setLoadFailed(true);
+      }
+    } finally {
+      if (sequence === loadSequence.current) setLoading(false);
     }
-    setLoading(false);
   }
 
   async function fetchParametrages() {
@@ -237,14 +233,12 @@ export default function Etablissements() {
   // --- DÉRIVÉS ---
 
   const uniq = (() => {
-    const activeRows = rows.filter((r: any) => r.actif);
-
     const g = new Set<string>(),
       s = new Set<string>(),
       a = new Set<string>(),
       v = new Set<string>();
 
-    activeRows.forEach((r: any) => {
+    rows.forEach((r: any) => {
       if (r.groupe?.valeur) g.add(r.groupe.valeur);
       if (r.secteur?.valeur) s.add(r.secteur.valeur);
       if (r.activite?.valeur) a.add(r.activite.valeur);
@@ -260,13 +254,9 @@ export default function Etablissements() {
   })();
 
   const filtered = rows.filter((r: any) => {
-    const hit =
-      !qDeb ||
-      r.nom.toLowerCase().includes(qDeb) ||
-      r.ville?.toLowerCase().includes(qDeb) ||
-      r.groupe?.valeur.toLowerCase().includes(qDeb) ||
-      r.secteur?.valeur.toLowerCase().includes(qDeb) ||
-      r.activite?.valeur.toLowerCase().includes(qDeb);
+    const hit = matchesPortfolioSearch(qDeb, [
+      r.nom, r.ville, r.groupe?.valeur, r.secteur?.valeur, r.activite?.valeur,
+    ]);
 
     const g = fGroupe === "all" || r.groupe?.valeur === fGroupe;
     const se = fSecteur === "all" || r.secteur?.valeur === fSecteur;
@@ -432,14 +422,14 @@ export default function Etablissements() {
   }
 
   async function handleAttachToPortfolio(id: string) {
-    if (!selectedUserId) {
+    if (!commercialId) {
       toast.error("Aucun commercial sélectionné.");
       return;
     }
 
     const { error } = await supabase
       .from("establishments")
-      .update({ commercial_id: selectedUserId })
+      .update({ commercial_id: commercialId })
       .eq("id", id);
 
     if (error) {
@@ -563,7 +553,7 @@ export default function Etablissements() {
       </div>
 
       <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-2 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div
+        {commercialId && <div
           className="flex gap-1"
           role="group"
           aria-label="Sélection de la base établissements"
@@ -596,16 +586,20 @@ export default function Etablissements() {
             <History className="mr-2 h-4 w-4" />
             Base historique
           </Button>
-        </div>
+        </div>}
         <p className="px-2 text-xs text-gray-600">
-          {portfolioView === "mine"
+          {!commercialId
+            ? "Tous les établissements, y compris ceux sans commercial attribué."
+            : portfolioView === "mine"
             ? "Vos créations et les établissements qui vous sont attribués."
             : "Anciennes fiches et actions consultables avant reprise dans votre portefeuille."}
         </p>
       </div>
 
       {/* Stats */}
-      <StatsCards establishments={rows} />
+      {!loading && !loadingUserView && !loadFailed && (
+        <StatsCards establishments={filtered} />
+      )}
 
       {/* Filtres */}
       <Card className="border border-gray-200 shadow-sm">
@@ -1199,26 +1193,33 @@ export default function Etablissements() {
                       </div>
                     </TableCell>
                   </TableRow>
+                ) : loadFailed ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-8 text-center">
+                      <p className="mb-3">Impossible de charger le portefeuille.</p>
+                      <Button variant="outline" onClick={() => void fetchRows()}>Réessayer</Button>
+                    </TableCell>
+                  </TableRow>
                 ) : filtered.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={7} className="text-center py-12">
                       <div className="flex flex-col items-center justify-center text-gray-500">
                         <Building2 className="h-10 w-10 mb-3 opacity-50" />
                         <p className="font-medium mb-1">
-                          {portfolioView === "mine" &&
+                          {commercialId && portfolioView === "mine" &&
                           activeFilters === 0 &&
                           !qDeb
                             ? "Votre portefeuille est prêt à être constitué"
                             : "Aucun établissement trouvé"}
                         </p>
                         <p className="text-sm mb-4">
-                          {portfolioView === "mine" &&
+                          {commercialId && portfolioView === "mine" &&
                           activeFilters === 0 &&
                           !qDeb
                             ? "Créez un prospect ou consultez la base historique avant votre prochaine action."
                             : "Ajustez vos critères de recherche"}
                         </p>
-                        {portfolioView === "mine" &&
+                        {commercialId && portfolioView === "mine" &&
                         activeFilters === 0 &&
                         !qDeb ? (
                           <div className="flex flex-wrap justify-center gap-2">
@@ -1335,7 +1336,7 @@ export default function Etablissements() {
                               </DropdownMenuItem>
 
                               {portfolioView === "history" &&
-                                selectedUserId && (
+                                commercialId && (
                                   <DropdownMenuItem
                                     onClick={() =>
                                       void handleAttachToPortfolio(r.id)

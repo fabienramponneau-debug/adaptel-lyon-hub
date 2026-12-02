@@ -2,7 +2,7 @@
 import { Bell } from "lucide-react";
 
 interface StatsCardsProps {
-  establishments: any[];
+  establishments: { statut: string; actif: boolean }[];
 }
 
 const StatsCards = ({ establishments = [] }: StatsCardsProps) => {
@@ -26,7 +26,7 @@ const StatsCards = ({ establishments = [] }: StatsCardsProps) => {
       </div>
       <div className="rounded-2xl bg-gradient-to-br from-green-50 to-green-100/50 p-4 border border-green-200/50">
         <div className="text-2xl font-bold text-green-900">
-          {establishments.filter(e => e.statut === 'client').length}
+          {establishments.filter(e => e.statut === 'client' && e.actif).length}
         </div>
         <div className="text-sm text-green-700 font-medium">Clients actifs</div>
       </div>
