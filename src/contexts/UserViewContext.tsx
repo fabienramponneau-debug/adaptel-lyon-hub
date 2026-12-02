@@ -130,10 +130,7 @@ export const UserViewProvider = ({ children }: { children: ReactNode }) => {
 
         setUsers(opts);
 
-        // Par défaut : on se positionne sur le user courant si présent dans la liste
-        const currentOption =
-          opts.find((o) => o.id === user.id) || opts[0] || null;
-        setSelectedUserId(currentOption ? currentOption.id : null);
+        setSelectedUserId("tous");
       } else {
         // User classique : ne voit que lui-même
         const label = `${profile?.prenom ?? ""} ${profile?.nom ?? ""}`.trim();

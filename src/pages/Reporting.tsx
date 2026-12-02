@@ -1,5 +1,9 @@
 // src/pages/Reporting.tsx - Finalisé (Header avec icône)
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -14,7 +18,6 @@ import {
   Mail,
   ArrowUp,
   ArrowDown,
-  ChartBar, // Icône pour le titre
   PieChart,
   Filter,
   BarChart3,
@@ -47,7 +50,7 @@ import {
 } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useUserView } from "@/contexts/UserViewContext";
-import { FinancialReportingSection } from "@/components/reporting/FinancialReportingSection";
+import { FinancialReportingSection, type FinancialTab } from "@/components/reporting/FinancialReportingSection";
 import { ClientPerformanceManager } from "@/components/admin/ClientPerformanceManager";
 
 interface Stats {
@@ -125,7 +128,15 @@ const CURRENT_MONTH_CODE = format(new Date(), "yyyy-MM");
 const sbAny = supabase as any;
 
 const Reporting = () => {
-  const { selectedUserId, loadingUserView } = useUserView() as any;
+  const { currentRole, currentUserId, selectedUserId, setSelectedUserId, users, loadingUserView } = useUserView();
+  const [tab, setTab] = useState<FinancialTab | "activity">("summary");
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [month, setMonth] = useState("");
+  const [financeRevision, setFinanceRevision] = useState(0);
+  const activityActive = tab === "activity";
+  const periodCode = month && Number.isInteger(year) && year >= 2020 && year <= 2100 ? `${year}-${month}` : "";
+  const canViewPrimes = currentRole === "admin" || currentRole === "commercial";
+  const displayedTab = tab === "commissions" && !canViewPrimes ? "summary" : tab;
   const isGlobalView = selectedUserId === "tous";
 
   const [stats, setStats] = useState<Stats>({
@@ -569,8 +580,6 @@ const Reporting = () => {
     setIsLoading((prev) => ({ ...prev, main: true }));
     await Promise.all([
       fetchStats(),
-      fetchActivityData(),
-      fetchCityData(),
       fetchPerformanceMetrics(),
     ]);
     setIsLoading((prev) => ({ ...prev, main: false }));
@@ -579,26 +588,27 @@ const Reporting = () => {
   // --- useEffects de Rechargement ---
 
   useEffect(() => {
-    if (!loadingUserView && selectedUserId) {
+    if (activityActive && !loadingUserView && selectedUserId) {
       fetchObjectifs(selectedUserId === "tous" ? null : selectedUserId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedUserId, loadingUserView]);
+  }, [activityActive, selectedUserId, loadingUserView]);
 
   useEffect(() => {
-    if (!loadingUserView && selectedUserId) {
+    if (activityActive && !loadingUserView && selectedUserId) {
       fetchInitialData();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeRange, selectedUserId, loadingUserView]);
+  }, [activityActive, timeRange, selectedUserId, loadingUserView]);
 
   useEffect(() => {
-    if (!loadingUserView && selectedUserId) {
+    if (activityActive && !loadingUserView && selectedUserId) {
       fetchWeeklyData();
       fetchAllActionsData();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    activityActive,
     timeRange,
     selectedUserId,
     selectedAction,
@@ -607,18 +617,18 @@ const Reporting = () => {
   ]);
 
   useEffect(() => {
-    if (!isLoading.main && selectedUserId) {
+    if (activityActive && !isLoading.main && selectedUserId) {
       fetchActivityData();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activityFilter, selectedUserId, isLoading.main]);
+  }, [activityActive, activityFilter, selectedUserId, isLoading.main]);
 
   useEffect(() => {
-    if (!isLoading.main && selectedUserId) {
+    if (activityActive && !isLoading.main && selectedUserId) {
       fetchCityData();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cityFilter, selectedUserId, isLoading.main]);
+  }, [activityActive, cityFilter, selectedUserId, isLoading.main]);
 
   // --- Helpers UI ---
   const getFilterLabel = (filter: EstablishmentFilter): string => {
@@ -734,7 +744,7 @@ const Reporting = () => {
     return null;
   };
 
-  if (loadingUserView || !selectedUserId || isLoading.main) {
+  if (loadingUserView || !selectedUserId) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <div className="text-center">
@@ -750,28 +760,66 @@ const Reporting = () => {
   }
 
   return (
-    <div className="space-y-8 p-6">
-      {/* EN-TÊTE */}
-      <div className="flex flex-col gap-2 mb-6">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-[#840404]/10 rounded-lg">
-            <ChartBar className="h-6 w-6 text-[#840404]" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Tableau de Bord Commercial
-            </h1>
-            <p className="text-slate-600">
-              Analyse et pilotage de l&apos;activité commerciale
-            </p>
-          </div>
+    <div className="mx-auto max-w-[1480px] min-w-0 space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-950">Pilotage commercial</h1>
+          <p className="mt-1 text-sm text-slate-600">Résultats financiers et activité du portefeuille</p>
         </div>
-      </div>
+        {currentRole === "admin" && <Link className="text-sm font-medium text-primary underline-offset-4 hover:underline" to="/objectifs">Objectifs de la direction</Link>}
+      </header>
 
-      <FinancialReportingSection />
+      <Tabs value={displayedTab} onValueChange={(value) => setTab(value as typeof tab)}>
+        <TabsList aria-label="Rubriques du pilotage" className="h-auto w-full flex-wrap justify-start gap-1 rounded-xl p-1 sm:w-auto">
+          <TabsTrigger value="summary">Synthèse</TabsTrigger>
+          <TabsTrigger value="forecast">Prévisionnel</TabsTrigger>
+          <TabsTrigger value="actual">Réalisé</TabsTrigger>
+          <TabsTrigger value="activity">Activité</TabsTrigger>
+          {canViewPrimes && <TabsTrigger value="commissions">Primes</TabsTrigger>}
+        </TabsList>
+        <div className="my-4 flex flex-wrap items-end gap-3 rounded-xl border bg-white p-3 sm:p-4">
+          {currentRole === "admin" && <div className="min-w-[12rem] space-y-1.5">
+            <Label htmlFor="reporting-commercial">Commercial</Label>
+            <select id="reporting-commercial" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={selectedUserId} onChange={(event) => setSelectedUserId(event.target.value)}>
+              <option value="tous">Tous les commerciaux</option>
+              {users.map((user) => <option value={user.id} key={user.id}>{user.label}</option>)}
+            </select>
+          </div>}
+          {!activityActive && <>
+            <div className="space-y-1.5">
+              <Label htmlFor="reporting-year">Année</Label>
+              <Input id="reporting-year" className="w-24" type="number" min={2020} max={2100} value={year || ""} onChange={(event) => setYear(Number(event.target.value))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="reporting-month">Période</Label>
+              <select id="reporting-month" className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={month} onChange={(event) => setMonth(event.target.value)}>
+                <option value="">Année entière</option>
+                {Array.from({ length: 12 }, (_, index) => {
+                  const value = String(index + 1).padStart(2, "0");
+                  return <option key={value} value={value}>{format(new Date(2000, index, 1), "MMMM", { locale: fr })}</option>;
+                })}
+              </select>
+            </div>
+          </>}
+          {activityActive && <div className="space-y-1.5">
+            <Label htmlFor="reporting-activity-period">Période d’activité</Label>
+            <select id="reporting-activity-period" className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={timeRange} onChange={(event) => setTimeRange(event.target.value as TimeRange)}>
+              <option value="4weeks">4 dernières semaines</option>
+              <option value="12weeks">12 dernières semaines</option>
+            </select>
+          </div>}
+        </div>
 
-      <ClientPerformanceManager />
-
+        {displayedTab !== "activity" && <TabsContent value={displayedTab} className="space-y-5">
+          <FinancialReportingSection year={year} month={month} tab={displayedTab} revision={financeRevision} />
+          {(displayedTab === "forecast" || displayedTab === "actual") && (
+            periodCode && (currentRole === "admin" ? selectedUserId !== "tous" : currentUserId)
+              ? <ClientPerformanceManager key={`${displayedTab}-${selectedUserId}-${periodCode}`} periodCode={periodCode} mode={displayedTab} onSaved={() => setFinanceRevision((value) => value + 1)} />
+              : <p className="rounded-xl border bg-white p-4 text-sm text-slate-600">Sélectionnez un mois{currentRole === "admin" ? " et un commercial" : ""} pour ouvrir le détail par client.</p>
+          )}
+        </TabsContent>}
+        {activityActive && <TabsContent value="activity" className="space-y-6">
+          {isLoading.main ? <p role="status" className="rounded-xl border bg-white p-4 text-sm text-slate-600">Chargement de l’activité…</p> : <>
       {/* SECTION 1: KPIs PRINCIPAUX */}
       <section>
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
@@ -892,16 +940,7 @@ const Reporting = () => {
                     <option value="phoning">Phoning</option>
                     <option value="mailing">Mailing</option>
                   </select>
-                  <select
-                    value={timeRange}
-                    onChange={(e) =>
-                      setTimeRange(e.target.value as TimeRange)
-                    }
-                    className="text-sm border border-slate-200 rounded-md px-3 py-1 bg-white"
-                  >
-                    <option value="4weeks">4 semaines</option>
-                    <option value="3months">3 mois</option>
-                  </select>
+
                 </div>
               </div>
             </CardHeader>
@@ -1210,6 +1249,9 @@ const Reporting = () => {
           })}
         </div>
       </section>
+          </>}
+        </TabsContent>}
+      </Tabs>
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import { useEffect, ReactNode } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import {
   DropdownMenu,
@@ -28,6 +28,7 @@ const navItems = [
 
 export const Layout = ({ children }: LayoutProps) => {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const {
     currentUserId,
     currentRole,
@@ -63,12 +64,13 @@ export const Layout = ({ children }: LayoutProps) => {
   };
 
   const renderAdminUserSelector = () => {
-    if (currentRole !== "admin") return null;
+    if (currentRole !== "admin" || pathname === "/reporting" || pathname === "/objectifs") return null;
 
     return (
-      <div className="hidden lg:flex items-center gap-2 mr-4 border-r pr-4">
+      <div className="flex items-center gap-2 lg:mr-4 lg:border-r lg:pr-4">
         <span className="text-xs font-medium text-slate-500">Vue :</span>
         <select
+          aria-label="Périmètre commercial"
           className="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm"
           value={selectedUserId || "tous"}
           onChange={(e) => setSelectedUserId(e.target.value)}
@@ -143,6 +145,11 @@ export const Layout = ({ children }: LayoutProps) => {
                 align="end"
                 className="w-56 rounded-xl shadow-lg"
               >
+                {navItems.map((item) => (
+                  <DropdownMenuItem key={item.path} asChild className="lg:hidden">
+                    <Link to={item.path}>{item.label}</Link>
+                  </DropdownMenuItem>
+                ))}
                 <DropdownMenuItem
                   className="cursor-pointer text-red-600"
                   onClick={handleLogout}
