@@ -1,5 +1,6 @@
 // src/pages/Parametrage.tsx - Finalisé (Header Uniforme, Objectifs)
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -48,7 +49,8 @@ const MONTH_OPTIONS = (() => {
 // Client "non typé" pour la nouvelle table objectifs_actions
 const sbAny = supabase as any;
 
-const Parametrage = () => {
+const Parametrage = ({ section = "parametres" }: { section?: "parametres" | "objectifs" }) => {
+  const showObjectives = section === "objectifs";
   const [parametrages, setParametrages] = useState<Parametrage[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -66,7 +68,7 @@ const Parametrage = () => {
   const [users, setUsers] = useState<UserOption[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>(
-    MONTH_OPTIONS[MONTH_OPTIONS.length - 1]?.value
+    format(new Date(), "yyyy-MM")
   );
   const [objectifs, setObjectifs] = useState<Record<ActionType, number>>({
     visite: 0,
@@ -87,21 +89,22 @@ const Parametrage = () => {
   >([]);
 
   useEffect(() => {
-    fetchParametrages();
+    if (!showObjectives) fetchParametrages();
+    else setLoading(false);
     initCurrentUser();
-  }, []);
+  }, [showObjectives]);
 
   useEffect(() => {
-    if (currentUserId) {
+    if (showObjectives && currentUserId && currentRole === "admin") {
       fetchUsers();
     }
-  }, [currentUserId]);
+  }, [showObjectives, currentUserId, currentRole]);
 
   useEffect(() => {
-    if (selectedUserId && selectedMonth) {
+    if (showObjectives && currentRole === "admin" && selectedUserId && selectedMonth) {
       fetchObjectifs(selectedUserId, selectedMonth);
     }
-  }, [selectedUserId, selectedMonth]);
+  }, [showObjectives, currentRole, selectedUserId, selectedMonth]);
 
   const fetchParametrages = async () => {
     setLoading(true);
@@ -317,7 +320,8 @@ const Parametrage = () => {
     } else {
       toast.success("Élément ajouté");
       setNewValues({ ...newValues, [categorie]: "" });
-      fetchParametrages();
+      if (!showObjectives) fetchParametrages();
+    else setLoading(false);
     }
   };
 
@@ -336,7 +340,8 @@ const Parametrage = () => {
       toast.success("Élément modifié");
       setEditingId(null);
       setEditValue("");
-      fetchParametrages();
+      if (!showObjectives) fetchParametrages();
+    else setLoading(false);
     }
   };
 
@@ -350,7 +355,8 @@ const Parametrage = () => {
       toast.error("Erreur lors de la suppression");
     } else {
       toast.success("Élément supprimé");
-      fetchParametrages();
+      if (!showObjectives) fetchParametrages();
+    else setLoading(false);
     }
   };
 
@@ -504,10 +510,10 @@ const Parametrage = () => {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
-              Paramétrage & Objectifs
+              {showObjectives ? "Objectifs de la direction" : "Paramétrage"}
             </h1>
             <p className="text-slate-600">
-              Configuration de l&apos;application
+              {showObjectives ? "Définir les objectifs financiers et d’activité" : "Configuration de l’application"}
             </p>
           </div>
         </div>
@@ -518,19 +524,21 @@ const Parametrage = () => {
         <div className="text-center text-muted-foreground">Chargement...</div>
       ) : (
         <>
-          {currentRole === "admin" && <CrmUsersManager />}
+          {!showObjectives && currentRole === "admin" && <CrmUsersManager />}
 
-          {currentRole === "admin" && <FinancialObjectivesManager users={users} />}
+          {!showObjectives && currentRole === "admin" && <Link className="text-sm font-medium text-primary underline-offset-4 hover:underline" to="/objectifs">Ouvrir les objectifs de la direction</Link>}
+          {showObjectives && currentRole === "admin" && <FinancialObjectivesManager users={users} />}
+          {showObjectives && currentRole === "commercial" && <p role="status">La gestion des objectifs est réservée à la direction.</p>}
 
-          <div className="grid gap-6 md:grid-cols-2">
+          {!showObjectives && <div className="grid gap-6 md:grid-cols-2">
             {renderCategory("Groupes", "groupe")}
             {renderCategory("Secteurs", "secteur")}
             {renderCategory("Activités", "activite")}
             {renderCategory("Concurrents", "concurrent")}
-          </div>
+          </div>}
 
           {/* Section Objectifs – visible uniquement pour les admins */}
-          {currentRole === "admin" && (
+          {showObjectives && currentRole === "admin" && (
             <Card className="mt-6">
               <CardHeader>
                 <CardTitle>Objectifs commerciaux par utilisateur</CardTitle>

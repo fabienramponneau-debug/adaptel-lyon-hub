@@ -72,6 +72,10 @@ const App = () => (
               }
             />
             <Route
+              path="/objectifs"
+              element={<Layout><Parametrage section="objectifs" /></Layout>}
+            />
+            <Route
               path="/notes-de-frais"
               element={
                 <Layout>

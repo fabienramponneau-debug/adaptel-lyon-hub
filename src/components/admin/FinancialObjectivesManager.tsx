@@ -13,16 +13,11 @@ interface MonthRow {
   month: number;
   objectifCa: number;
   objectifMarge: number;
-  previsionCa: number;
-  planningEstimateCa: number;
-  reelCa: number;
-  reelMarge: number;
-  confirme: boolean;
 }
 
 const MONTHS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 const currency = (value: number) => value.toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
-const emptyRows = (): MonthRow[] => MONTHS.map((_, index) => ({ month: index + 1, objectifCa: 0, objectifMarge: 0, previsionCa: 0, planningEstimateCa: 0, reelCa: 0, reelMarge: 0, confirme: false }));
+const emptyRows = (): MonthRow[] => MONTHS.map((_, index) => ({ month: index + 1, objectifCa: 0, objectifMarge: 0 }));
 
 export function FinancialObjectivesManager({ users }: { users: UserOption[] }) {
   const [userId, setUserId] = useState("");
@@ -38,12 +33,8 @@ export function FinancialObjectivesManager({ users }: { users: UserOption[] }) {
     setLoading(true);
     const start = `${year}-01`;
     const end = `${year}-12`;
-    const [targets, forecasts, actuals] = await Promise.all([
-      supabase.from("objectifs_financiers").select("period_code, objectif_ca, objectif_marge").eq("user_id", userId).gte("period_code", start).lte("period_code", end),
-      supabase.from("previsions_clients").select("period_code, chiffre_affaires_previsionnel, chiffre_affaires_estime_planning").eq("user_id", userId).gte("period_code", start).lte("period_code", end),
-      supabase.from("performances_clients").select("period_code, chiffre_affaires, marge, statut_cloture").eq("user_id", userId).gte("period_code", start).lte("period_code", end),
-    ]);
-    if (targets.error || forecasts.error || actuals.error) {
+    const targets = await supabase.from("objectifs_financiers").select("period_code, objectif_ca, objectif_marge").eq("user_id", userId).gte("period_code", start).lte("period_code", end);
+    if (targets.error) {
       toast.error("Impossible de charger le suivi financier annuel.");
       setLoading(false);
       return;
@@ -52,14 +43,6 @@ export function FinancialObjectivesManager({ users }: { users: UserOption[] }) {
     for (const item of targets.data ?? []) {
       const row = next[Number(item.period_code.slice(5, 7)) - 1];
       if (row) { row.objectifCa = Number(item.objectif_ca); row.objectifMarge = Number(item.objectif_marge); }
-    }
-    for (const item of forecasts.data ?? []) {
-      const row = next[Number(item.period_code.slice(5, 7)) - 1];
-      if (row) { row.previsionCa += Number(item.chiffre_affaires_previsionnel); row.planningEstimateCa += Number(item.chiffre_affaires_estime_planning); }
-    }
-    for (const item of actuals.data ?? []) {
-      const row = next[Number(item.period_code.slice(5, 7)) - 1];
-      if (row) { row.reelCa += Number(item.chiffre_affaires); row.reelMarge += Number(item.marge); row.confirme ||= item.statut_cloture === "confirme"; }
     }
     setRows(next);
     setLoading(false);
@@ -70,11 +53,7 @@ export function FinancialObjectivesManager({ users }: { users: UserOption[] }) {
   const totals = useMemo(() => rows.reduce((acc, row) => ({
     objectifCa: acc.objectifCa + row.objectifCa,
     objectifMarge: acc.objectifMarge + row.objectifMarge,
-    previsionCa: acc.previsionCa + row.previsionCa,
-    planningEstimateCa: acc.planningEstimateCa + row.planningEstimateCa,
-    reelCa: acc.reelCa + row.reelCa,
-    reelMarge: acc.reelMarge + row.reelMarge,
-  }), { objectifCa: 0, objectifMarge: 0, previsionCa: 0, planningEstimateCa: 0, reelCa: 0, reelMarge: 0 }), [rows]);
+  }), { objectifCa: 0, objectifMarge: 0 }), [rows]);
 
   const updateObjective = (index: number, field: "objectifCa" | "objectifMarge", value: number) => {
     setRows((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, [field]: Math.max(0, value) } : row));
@@ -100,7 +79,7 @@ export function FinancialObjectivesManager({ users }: { users: UserOption[] }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Target className="h-5 w-5 text-[#840404]" />Objectifs financiers annuels</CardTitle>
-        <p className="text-sm text-muted-foreground">Fixez les objectifs mois par mois. Les prévisions correspondent toujours à la somme des clients du commercial.</p>
+        <p className="text-sm text-muted-foreground">Fixez les objectifs de chiffre d’affaires et de marge mois par mois.</p>
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -109,11 +88,11 @@ export function FinancialObjectivesManager({ users }: { users: UserOption[] }) {
         </div>
         <div className="overflow-x-auto rounded-xl border">
           <table className="w-full min-w-[1120px] text-sm">
-            <thead className="bg-slate-50 text-left text-slate-600"><tr><th className="px-3 py-3">Mois</th><th className="px-3 py-3">Objectif CA</th><th className="px-3 py-3">Objectif marge</th><th className="px-3 py-3">Taux marge</th><th className="px-3 py-3 text-right">Prévision clients</th><th className="px-3 py-3 text-right">Estimation planning</th><th className="px-3 py-3 text-right">CA réel</th><th className="px-3 py-3 text-right">Marge réelle</th><th className="px-3 py-3">État</th></tr></thead>
+            <thead className="bg-slate-50 text-left text-slate-600"><tr><th className="px-3 py-3">Mois</th><th className="px-3 py-3">Objectif CA</th><th className="px-3 py-3">Objectif marge</th><th className="px-3 py-3">Taux marge</th><th className="px-3 py-3 text-right">CA réel</th><th className="px-3 py-3 text-right">Marge réelle</th><th className="px-3 py-3">État</th></tr></thead>
             <tbody className="divide-y">
-              {rows.map((row, index) => <tr key={row.month} className="hover:bg-slate-50/60"><td className="px-3 py-2 font-medium">{MONTHS[index]}</td><td className="px-3 py-2"><FrenchDecimalInput aria-label={`Objectif CA ${MONTHS[index]}`} min={0} decimals={2} value={row.objectifCa} onValueChange={(value) => updateObjectiveCa(index, value)} disabled={loading} className="h-9 w-32" /></td><td className="px-3 py-2"><FrenchDecimalInput aria-label={`Objectif marge ${MONTHS[index]}`} min={0} decimals={2} value={row.objectifMarge} onValueChange={(value) => updateObjective(index, "objectifMarge", value)} disabled={loading} className="h-9 w-32" /></td><td className="px-3 py-2"><div className="relative w-24"><FrenchDecimalInput aria-label={`Taux de marge objectif ${MONTHS[index]}`} min={0} decimals={2} value={row.objectifCa > 0 ? (row.objectifMarge / row.objectifCa) * 100 : 0} onValueChange={(value) => updateObjectiveRate(index, value)} disabled={loading} className="h-9 pr-7" /><span className="pointer-events-none absolute right-3 top-2 text-slate-400">%</span></div></td><td className="px-3 py-2 text-right tabular-nums">{currency(row.previsionCa)}</td><td className="px-3 py-2 text-right tabular-nums">{currency(row.planningEstimateCa)}</td><td className="px-3 py-2 text-right font-medium tabular-nums">{currency(row.reelCa)}</td><td className="px-3 py-2 text-right tabular-nums">{currency(row.reelMarge)}</td><td className="px-3 py-2"><span className={`rounded-full px-2 py-1 text-xs ${row.confirme ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{row.confirme ? "Validé" : "À valider"}</span></td></tr>)}
+              {rows.map((row, index) => <tr key={row.month} className="hover:bg-slate-50/60"><td className="px-3 py-2 font-medium">{MONTHS[index]}</td><td className="px-3 py-2"><FrenchDecimalInput aria-label={`Objectif CA ${MONTHS[index]}`} min={0} decimals={2} value={row.objectifCa} onValueChange={(value) => updateObjectiveCa(index, value)} disabled={loading} className="h-9 w-32" /></td><td className="px-3 py-2"><FrenchDecimalInput aria-label={`Objectif marge ${MONTHS[index]}`} min={0} decimals={2} value={row.objectifMarge} onValueChange={(value) => updateObjective(index, "objectifMarge", value)} disabled={loading} className="h-9 w-32" /></td><td className="px-3 py-2"><div className="relative w-24"><FrenchDecimalInput aria-label={`Taux de marge objectif ${MONTHS[index]}`} min={0} decimals={2} value={row.objectifCa > 0 ? (row.objectifMarge / row.objectifCa) * 100 : 0} onValueChange={(value) => updateObjectiveRate(index, value)} disabled={loading} className="h-9 pr-7" /><span className="pointer-events-none absolute right-3 top-2 text-slate-400">%</span></div></td></tr>)}
             </tbody>
-            <tfoot className="border-t-2 bg-slate-50 font-semibold"><tr><td className="px-3 py-3">Total {year}</td><td className="px-3 py-3 tabular-nums">{currency(totals.objectifCa)}</td><td className="px-3 py-3 tabular-nums">{currency(totals.objectifMarge)}</td><td className="px-3 py-3 tabular-nums">{totals.objectifCa > 0 ? `${((totals.objectifMarge / totals.objectifCa) * 100).toFixed(1)} %` : "—"}</td><td className="px-3 py-3 text-right tabular-nums">{currency(totals.previsionCa)}</td><td className="px-3 py-3 text-right tabular-nums">{currency(totals.planningEstimateCa)}</td><td className="px-3 py-3 text-right tabular-nums">{currency(totals.reelCa)}</td><td className="px-3 py-3 text-right tabular-nums">{currency(totals.reelMarge)}</td><td /></tr></tfoot>
+            <tfoot className="border-t-2 bg-slate-50 font-semibold"><tr><td className="px-3 py-3">Total {year}</td><td className="px-3 py-3 tabular-nums">{currency(totals.objectifCa)}</td><td className="px-3 py-3 tabular-nums">{currency(totals.objectifMarge)}</td><td className="px-3 py-3 tabular-nums">{totals.objectifCa > 0 ? `${((totals.objectifMarge / totals.objectifCa) * 100).toFixed(1)} %` : "—"}</td></tr></tfoot>
           </table>
         </div>
         <div className="flex justify-end"><Button onClick={() => void save()} disabled={!userId || loading || saving}><Save className="mr-2 h-4 w-4" />{saving ? "Enregistrement…" : `Enregistrer ${year}`}</Button></div>
