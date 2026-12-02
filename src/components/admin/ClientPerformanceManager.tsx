@@ -268,7 +268,7 @@ export function ClientPerformanceManager({ periodCode, mode, onSaved }: { period
                     <td className="px-3 py-2"><FrenchDecimalInput aria-label={`Taux de marge prévu ${row.nom}`} min={0} decimals={2} value={row.forecastRate} onValueChange={(value) => updateForecastRate(row.id, value)} disabled={!canEditForecasts || row.confirmed} className="h-9 w-24" /></td>
                     <td className="px-3 py-2 text-right tabular-nums">{currency(row.forecastMargin)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{currency(row.planningEstimateCa)}</td>
-                    <td className="px-3 py-2">{row.statut === "prospect" && canEditForecasts &&
+                    <td className="px-3 py-2">{row.statut === "prospect" && canEditForecasts && row.planningEstimateCa === null &&
                       <Button variant="ghost" size="icon" aria-label={`Retirer ${row.nom} du prévisionnel`} onClick={() => void removeProspect(row)}><Trash2 className="h-4 w-4" /></Button>}
                     </td>
                   </> : <>

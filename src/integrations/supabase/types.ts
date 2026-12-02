@@ -747,6 +747,10 @@ export type Database = {
         Args: { p_user_id?: string | null; p_year: number }
         Returns: Json
       }
+      convert_crm_establishment: {
+        Args: { p_establishment_id: string; p_kind: string; p_manual_evidence?: string | null }
+        Returns: { converted_at: string; beneficiary_id: string | null }[]
+      }
       crm_commission_totals_v1: {
         Args: { p_user_id?: string | null; p_year: number }
         Returns: { commission: number; period_code: string }[]

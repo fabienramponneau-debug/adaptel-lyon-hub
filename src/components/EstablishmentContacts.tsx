@@ -4,17 +4,20 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Mail, Phone, User, Pencil, Trash2, Plus } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
 
 interface EstablishmentContactsProps {
   contacts: any[];
   establishmentId: string | null;
   onContactsUpdate: () => Promise<void> | void;
+  canEdit?: boolean;
 }
 
 export default function EstablishmentContacts({
   contacts,
   establishmentId,
   onContactsUpdate,
+  canEdit = true,
 }: EstablishmentContactsProps) {
   const [creating, setCreating] = useState(false);
   const [newContact, setNewContact] = useState({
@@ -31,11 +34,11 @@ export default function EstablishmentContacts({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const handleCreate = async () => {
-    if (!establishmentId) return;
+    if (!canEdit || !establishmentId) return;
     if (!newContact.nom.trim()) return;
 
     setSavingId("new");
-    await supabase.from("contacts").insert({
+    const { error } = await supabase.from("contacts").insert({
       etablissement_id: establishmentId,
       nom: newContact.nom.trim(),
       prenom: newContact.prenom.trim(),
@@ -45,6 +48,7 @@ export default function EstablishmentContacts({
       actif: true,
     } as any);
     setSavingId(null);
+    if (error) { toast.error("Le contact n’a pas été enregistré."); return; }
     setNewContact({
       nom: "",
       prenom: "",
@@ -73,9 +77,9 @@ export default function EstablishmentContacts({
   };
 
   const handleUpdate = async (id: string) => {
-    if (!editingContact) return;
+    if (!canEdit || !editingContact) return;
     setSavingId(id);
-    await supabase
+    const { data, error } = await supabase
       .from("contacts")
       .update({
         nom: editingContact.nom.trim(),
@@ -84,16 +88,19 @@ export default function EstablishmentContacts({
         telephone: editingContact.telephone.trim() || null,
         email: editingContact.email.trim() || null,
       } as any)
-      .eq("id", id);
+      .eq("id", id).select("id").single();
     setSavingId(null);
+    if (error || !data) { toast.error("Le contact n’a pas été modifié."); return; }
     cancelEdit();
     await onContactsUpdate();
   };
 
   const handleDelete = async (id: string) => {
+    if (!canEdit) return;
     setDeletingId(id);
-    await supabase.from("contacts").delete().eq("id", id);
+    const { data, error } = await supabase.from("contacts").delete().eq("id", id).select("id").single();
     setDeletingId(null);
+    if (error || !data) { toast.error("Le contact n’a pas été supprimé."); return; }
     await onContactsUpdate();
   };
 
@@ -112,6 +119,7 @@ export default function EstablishmentContacts({
           <Button
             variant="outline"
             size="sm"
+            disabled={!canEdit}
             className="gap-1 h-8 text-xs border-slate-300"
             onClick={() => setCreating((v) => !v)}
           >

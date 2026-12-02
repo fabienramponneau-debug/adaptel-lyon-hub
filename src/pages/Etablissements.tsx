@@ -66,6 +66,7 @@ interface Establishment {
   code_postal: string | null;
   statut: "prospect" | "client" | "ancien_client";
   actif: boolean;
+  commercial_id: string | null;
   groupe: ParamValue | null;
   secteur: ParamValue | null;
   activite: ParamValue | null;
@@ -90,9 +91,10 @@ type ActionStatut = "a_venir" | "effectue";
 type PortfolioView = "mine" | "history";
 
 export default function Etablissements() {
-  const { selectedUserId, selectedUserLabel, loadingUserView } =
+  const { currentRole, currentUserId, selectedUserId, selectedUserLabel, loadingUserView } =
     useUserView();
   const commercialId = portfolioCommercialId(selectedUserId);
+  const isAdmin = currentRole === "admin";
 
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -422,17 +424,19 @@ export default function Etablissements() {
   }
 
   async function handleAttachToPortfolio(id: string) {
-    if (!commercialId) {
+    if (!commercialId || (!isAdmin && commercialId !== currentUserId)) {
       toast.error("Aucun commercial sélectionné.");
       return;
     }
 
-    const { error } = await supabase
+    let query = supabase
       .from("establishments")
       .update({ commercial_id: commercialId })
       .eq("id", id);
+    if (!isAdmin) query = query.is("commercial_id", null);
+    const { data, error } = await query.select("id").single();
 
-    if (error) {
+    if (error || !data) {
       toast.error("La fiche n'a pas pu être ajoutée au portefeuille.");
       return;
     }
@@ -457,7 +461,8 @@ export default function Etablissements() {
     const row = rows.find((r: Establishment) => r.id === id) as
       | Establishment
       | undefined;
-    if (!row) return;
+    if (!row || (!isAdmin && (row.commercial_id !== currentUserId
+      || (action === "delete" && row.statut !== "prospect")))) return;
 
     if (action === "delete") {
       toast.warning(`Supprimer définitivement "${row.nom}" ?`, {
@@ -465,12 +470,12 @@ export default function Etablissements() {
         action: {
           label: "Confirmer",
           onClick: async () => {
-            const { error } = await supabase
+            const { data, error } = await supabase
               .from("establishments")
               .delete()
-              .eq("id", id);
+              .eq("id", id).select("id").single();
 
-            if (error) {
+            if (error || !data) {
               toast.error("Erreur lors de la suppression.");
             } else {
               toast.success("Établissement supprimé définitivement.");
@@ -487,12 +492,12 @@ export default function Etablissements() {
       const newStatut =
         row.statut === "client" ? "ancien_client" : row.statut;
 
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("establishments")
         .update({ actif: false, statut: newStatut } as any)
-        .eq("id", id);
+        .eq("id", id).select("id").single();
 
-      if (error) {
+      if (error || !data) {
         toast.error("Erreur lors de l'archivage.");
       } else {
         toast.success("Établissement archivé (Inactif).");
@@ -503,12 +508,12 @@ export default function Etablissements() {
     if (action === "reactivate") {
       if (row.actif) return;
 
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("establishments")
         .update({ actif: true } as any)
-        .eq("id", id);
+        .eq("id", id).select("id").single();
 
-      if (error) {
+      if (error || !data) {
         toast.error("Erreur lors de la réactivation.");
       } else {
         toast.success("Établissement réactivé.");
@@ -867,7 +872,6 @@ export default function Etablissements() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="prospect">Prospect</SelectItem>
-                      <SelectItem value="client">Client</SelectItem>
                       <SelectItem value="ancien_client">
                         Ancien client
                       </SelectItem>
@@ -1335,7 +1339,7 @@ export default function Etablissements() {
                                 Voir détails
                               </DropdownMenuItem>
 
-                              {portfolioView === "history" &&
+                              {(isAdmin || !r.commercial_id) && portfolioView === "history" &&
                                 commercialId && (
                                   <DropdownMenuItem
                                     onClick={() =>
@@ -1349,7 +1353,7 @@ export default function Etablissements() {
 
                               <DropdownMenuSeparator />
 
-                              {r.actif ? (
+                              {(isAdmin || r.commercial_id === currentUserId) && (r.actif ? (
                                 <>
                                   <DropdownMenuItem
                                     onClick={() =>
@@ -1359,14 +1363,14 @@ export default function Etablissements() {
                                   >
                                     Archiver
                                   </DropdownMenuItem>
-                                  <DropdownMenuItem
+                                  {(isAdmin || r.statut === "prospect") && <DropdownMenuItem
                                     onClick={() =>
                                       handleArchiveDelete(r.id, "delete")
                                     }
                                     className="text-red-600"
                                   >
                                     Supprimer (définitif)
-                                  </DropdownMenuItem>
+                                  </DropdownMenuItem>}
                                 </>
                               ) : (
                                 <DropdownMenuItem
@@ -1377,7 +1381,7 @@ export default function Etablissements() {
                                 >
                                   Réactiver
                                 </DropdownMenuItem>
-                              )}
+                              ))}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </TableCell>

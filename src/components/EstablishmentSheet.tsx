@@ -7,6 +7,7 @@ import {
   ReactNode,
 } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useUserView } from "@/contexts/UserViewContext";
 import { EstablishmentHeader } from "./EstablishmentHeader";
 import EstablishmentContacts from "./EstablishmentContacts";
 import { EstablishmentTimeline } from "./EstablishmentTimeline";
@@ -117,6 +118,8 @@ export const EstablishmentSheet = ({
   onClose,
   onUpdate,
 }: Props) => {
+  const { currentRole, currentUserId } = useUserView();
+  const isAdmin = currentRole === "admin";
   const [model, setModel] = useState<any>(null);
   const [contacts, setContacts] = useState<any[]>([]);
   const [actions, setActions] = useState<any[]>([]);
@@ -124,6 +127,12 @@ export const EstablishmentSheet = ({
   const [commercials, setCommercials] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState<"idle" | "saving">("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [conversion, setConversion] = useState<"historique" | "apporte" | null>(null);
+  const [conversionEvidence, setConversionEvidence] = useState("");
+  const [converting, setConverting] = useState(false);
+  const [conversionError, setConversionError] = useState<string | null>(null);
+  const canEdit = !model?.id || isAdmin || (!!currentUserId && (!model.commercial_id || model.commercial_id === currentUserId));
   const [agencySearch, setAgencySearch] = useState("");
   const [agencyMatches, setAgencyMatches] = useState<any[]>([]);
   const [agencySearching, setAgencySearching] = useState(false);
@@ -287,16 +296,6 @@ export const EstablishmentSheet = ({
     await fetchAllEstablishmentsForDuplicates(establishmentId);
   }
 
-  // ESC pour fermer
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [open, onClose]);
-
   // Chargement global
   useEffect(() => {
     if (open) {
@@ -368,112 +367,140 @@ export const EstablishmentSheet = ({
     setActions(a || []);
   }
 
-  // AUTOSAVE (debounced) – uniquement si l'établissement existe
   const saveTimer = useRef<number | null>(null);
-  const scheduleSave = useCallback(
-    async (payload: any) => {
-      if (!model || !model.id) return; // pas d'autosave tant que non créé
-      if (saveTimer.current) clearTimeout(saveTimer.current);
+  const pendingPatch = useRef<Record<string, unknown>>({});
+  const activeSave = useRef<Promise<boolean> | null>(null);
+  const latestModel = useRef(model);
+  const closing = useRef(false);
 
-      saveTimer.current = window.setTimeout(async () => {
-        setSaving("saving");
-
-        const full: any = { ...payload };
-
-        // Géocodage si adresse / CP / ville modifiés ou coords manquantes
-        const addressFields: (keyof typeof full)[] = [
-          "adresse",
-          "code_postal",
-          "ville",
-        ];
-
-        const hasAddressPatch = addressFields.some((f) =>
-          Object.prototype.hasOwnProperty.call(full, f)
-        );
-
-        const missingCoords =
-          model.latitude == null || model.longitude == null;
-
-        const shouldGeocode = hasAddressPatch || missingCoords;
-
-        if (shouldGeocode) {
-          const modelForGeocode: any = {
-            ...model,
-            ...full,
-          };
-          const coords = await geocodeAddress(
-            modelForGeocode.adresse || null,
-            modelForGeocode.code_postal || null,
-            modelForGeocode.ville || null
-          );
-
-          if (coords) {
-            full.latitude = coords.latitude;
-            full.longitude = coords.longitude;
-          } else {
-            full.latitude = null;
-            full.longitude = null;
-          }
+  const flushSave = useCallback(async () => {
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    while (activeSave.current) {
+      if (!(await activeSave.current)) return false;
+    }
+    const draft = latestModel.current;
+    if (!draft?.id || !Object.keys(pendingPatch.current).length) return true;
+    const patch = pendingPatch.current;
+    pendingPatch.current = {};
+    const run = async () => {
+      setSaving("saving");
+      setSaveError(null);
+      const full = { ...patch };
+      const hasCoefficient = Object.prototype.hasOwnProperty.call(full, "coefficient_concurrent");
+      const hasInfo = Object.prototype.hasOwnProperty.call(full, "info_concurrent");
+      const raw = hasCoefficient ? full.coefficient_concurrent : draft.coefficient_concurrent;
+      const parsed = Number.parseFloat(String(raw ?? "").replace(",", "."));
+      delete full.coefficient_concurrent;
+      let sheetSaved = false;
+      try {
+        if (["adresse", "code_postal", "ville"].some((key) => Object.prototype.hasOwnProperty.call(full, key))) {
+          const coords = await geocodeAddress(draft.adresse || null, draft.code_postal || null, draft.ville || null);
+          full.latitude = coords?.latitude ?? null;
+          full.longitude = coords?.longitude ?? null;
         }
-
-        // Coefficient concurrent -> competitors_history
-        let coefficientForHistory: number | null = null;
-        const hasCoeff = Object.prototype.hasOwnProperty.call(
-          full,
-          "coefficient_concurrent"
-        );
-        const hasInfo = Object.prototype.hasOwnProperty.call(
-          full,
-          "info_concurrent"
-        );
-
-        if (hasCoeff) {
-          const raw = full.coefficient_concurrent;
-          if (raw === "" || raw == null) {
-            coefficientForHistory = null;
-          } else {
-            const parsed = parseFloat(String(raw).replace(",", "."));
-            coefficientForHistory = Number.isNaN(parsed) ? null : parsed;
-          }
-          delete full.coefficient_concurrent;
+        if (Object.keys(full).length) {
+          const { data, error } = await supabase.from("establishments").update(full).eq("id", draft.id).select("id").single();
+          if (error || !data) throw new Error("La fiche n’a pas été enregistrée. Vérifiez vos droits ou réessayez.");
         }
-
-        if (Object.keys(full).length > 0) {
-          await supabase
-            .from("establishments")
-            .update(full)
-            .eq("id", model.id);
-        }
-
-        if (hasCoeff || hasInfo) {
-          const today = new Date();
-          const yyyy = today.getFullYear();
-          const mm = String(today.getMonth() + 1).padStart(2, "0");
-          const dd = String(today.getDate()).padStart(2, "0");
-          const dateStr = `${yyyy}-${mm}-${dd}`;
-
-          await supabase.from("competitors_history").insert({
-            etablissement_id: model.id,
-            concurrent_nom: model.concurrent?.valeur || "Non renseigné",
-            coefficient: coefficientForHistory,
+        sheetSaved = true;
+        if (hasCoefficient || hasInfo) {
+          const { error } = await supabase.from("competitors_history").insert({
+            etablissement_id: draft.id,
+            concurrent_nom: draft.concurrent?.valeur || "Non renseigné",
+            coefficient: Number.isFinite(parsed) ? parsed : null,
             taux_horaire: null,
-            date_info: dateStr,
-            commentaire:
-              payload.info_concurrent ?? model.info_concurrent ?? null,
-          } as any);
+            date_info: formatDateToISO(new Date()),
+            commentaire: draft.info_concurrent ?? null,
+          });
+          if (error) throw new Error("La note concurrentielle n’a pas été enregistrée dans l’historique.");
         }
-
-        setSaving("idle");
         onUpdate();
-      }, 600);
-    },
-    [model, onUpdate]
-  );
+        return true;
+      } catch (error) {
+        const failed = sheetSaved ? Object.fromEntries(Object.entries(patch).filter(([key]) => key === "coefficient_concurrent" || key === "info_concurrent")) : patch;
+        pendingPatch.current = { ...failed, ...pendingPatch.current };
+        setSaveError(error instanceof Error ? error.message : "Enregistrement impossible.");
+        return false;
+      } finally {
+        setSaving("idle");
+      }
+    };
+    const job = run();
+    activeSave.current = job;
+    const saved = await job;
+    if (activeSave.current === job) activeSave.current = null;
+    return saved;
+  }, [onUpdate]);
 
-  const onChange = (patch: any) => {
-    setModel((prev: any) => (prev ? { ...prev, ...patch } : prev));
-    if (model?.id) {
-      scheduleSave(patch);
+  const requestClose = useCallback(async () => {
+    if (closing.current || converting) return;
+    closing.current = true;
+    try {
+      while (activeSave.current || Object.keys(pendingPatch.current).length) {
+        if (!(await flushSave())) return;
+      }
+      onClose();
+    } finally {
+      closing.current = false;
+    }
+  }, [converting, flushSave, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") void requestClose(); };
+    const onLeave = (event: BeforeUnloadEvent) => {
+      if (!activeSave.current && !Object.keys(pendingPatch.current).length) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("beforeunload", onLeave);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("beforeunload", onLeave);
+    };
+  }, [open, requestClose]);
+
+  useEffect(() => {
+    setConversion(null);
+    setConversionEvidence("");
+    setConversionError(null);
+    setSaveError(null);
+  }, [establishmentId, open]);
+
+  const onChange = (patch: Record<string, unknown>) => {
+    if (!model || !canEdit) return;
+    latestModel.current = { ...model, ...pendingPatch.current, ...patch };
+    setModel((previous: any) => previous ? { ...previous, ...patch } : previous);
+    if (!model.id) return;
+    pendingPatch.current = { ...pendingPatch.current, ...patch };
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => { void flushSave(); }, 600);
+  };
+
+  const confirmConversion = async () => {
+    if (!model?.id || !conversion || converting || !canEdit) return;
+    setConverting(true);
+    setConversionError(null);
+    try {
+      while (activeSave.current || Object.keys(pendingPatch.current).length) {
+        if (!(await flushSave())) return;
+      }
+      const { data, error } = await supabase.rpc("convert_crm_establishment", {
+        p_establishment_id: model.id, p_kind: conversion,
+        p_manual_evidence: conversionEvidence.trim() || null,
+      });
+      if (error) { setConversionError(error.message); return; }
+      setConversion(null);
+      setConversionEvidence("");
+      if (establishmentId) await fetchAll();
+      else setModel((previous: any) => previous ? { ...previous, statut: "client", actif: true, client_triggered_at: data?.[0]?.converted_at, client_triggered_by: data?.[0]?.beneficiary_id } : previous);
+      onUpdate();
+    } finally {
+      setConverting(false);
     }
   };
 
@@ -589,9 +616,10 @@ export const EstablishmentSheet = ({
   const handleCreateSave = async () => {
     if (!model) return;
 
-    // Si déjà créé -> rien de spécial, on laisse l'autosave faire le job
     if (model.id) {
-      onUpdate();
+      while (activeSave.current || Object.keys(pendingPatch.current).length) {
+        if (!(await flushSave())) return;
+      }
       return;
     }
 
@@ -645,7 +673,7 @@ export const EstablishmentSheet = ({
 
       const payload: any = {
         nom: model.nom.trim(),
-        statut: model.statut || "prospect",
+        statut: "prospect",
         potential_rating: model.potential_rating ?? null,
         groupe_id: model.groupe_id || null,
         activite_id: model.activite_id || null,
@@ -778,7 +806,7 @@ export const EstablishmentSheet = ({
   return (
     <div className="fixed inset-0 z-50 flex justify-end pointer-events-none">
       {/* Overlay clicable derrière la fiche */}
-      <div className="absolute inset-0" onClick={onClose} />
+      <div className="absolute inset-0" onClick={() => void requestClose()} />
       {/* Fiche client à droite */}
       <div className="relative w-full max-w-5xl bg-white shadow-xl h-full overflow-y-auto border-l border-slate-200 pointer-events-auto">
         <EstablishmentHeader
@@ -787,7 +815,7 @@ export const EstablishmentSheet = ({
           saving={saving === "saving"}
           onEstablishmentChange={onChange}
           onSave={handleCreateSave} // ne ferme plus la fiche
-          onClose={onClose}
+          onClose={() => void requestClose()}
           onQuickAction={handleQuickAction}
         />
 
@@ -875,13 +903,17 @@ export const EstablishmentSheet = ({
                       </label>
                       <Select
                         value={model.statut || "prospect"}
-                        onValueChange={(v: any) => onChange({ statut: v })}
+                        disabled={!canEdit || isCreateMode || converting}
+                        onValueChange={(value) => {
+                          if (value === "client" && model.statut !== "client") setConversion("historique");
+                          else if (value !== model.statut) onChange({ statut: value });
+                        }}
                       >
                         <SelectTrigger className="mt-1">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="prospect">Prospect</SelectItem>
+                          <SelectItem value="prospect" disabled={model.statut !== "prospect"}>Prospect</SelectItem>
                           <SelectItem value="client">Client</SelectItem>
                           <SelectItem value="ancien_client">
                             Ancien client
@@ -895,6 +927,7 @@ export const EstablishmentSheet = ({
                         Commercial attribué
                       </label>
                       <Select
+                        disabled={!isAdmin || converting}
                         value={model.commercial_id || "none"}
                         onValueChange={(v) =>
                           onChange({ commercial_id: v === "none" ? null : v })
@@ -913,6 +946,30 @@ export const EstablishmentSheet = ({
                         </SelectContent>
                       </Select>
                     </div>
+
+                    {saveError && <div role="alert" className="col-span-2 rounded-md border p-3 text-sm text-red-800">
+                      <p>{saveError}</p><Button type="button" variant="outline" size="sm" onClick={() => void flushSave()}>Réessayer</Button>
+                    </div>}
+                    {!canEdit && <p className="col-span-2 text-sm text-slate-600">Cette fiche est en lecture seule pour votre compte.</p>}
+                    {conversion && <div className="col-span-2 space-y-3 rounded-lg border p-4">
+                      <p className="font-semibold">Confirmer le passage en client</p>
+                      <p className="text-sm">Responsable : {commercials.find((item) => item.id === model.commercial_id)?.label ?? "à attribuer"}</p>
+                      <label className="block text-sm">Type de conversion
+                        <select className="ml-2 rounded-md border p-2" disabled={converting} value={conversion} onChange={(event) => setConversion(event.target.value as "historique" | "apporte")}>
+                          <option value="historique">Client historique</option>
+                          {isAdmin && <option value="apporte">Client apporté · éligibilité validée</option>}
+                        </select>
+                      </label>
+                      {!isAdmin && <p className="text-sm text-slate-600">Pour un client apporté, demandez à la direction de réaliser la conversion.</p>}
+                      {conversion === "apporte" && <label className="block text-sm">Justification pour un ancien client ou un historique incomplet
+                        <Textarea disabled={converting} maxLength={1000} value={conversionEvidence} onChange={(event) => setConversionEvidence(event.target.value)} placeholder="Source et période contrôlées dans l’App Agence. Confirmer l’absence de CA et de planification pendant douze mois." />
+                      </label>}
+                      {conversionError && <p role="alert" className="text-sm text-red-800">{conversionError}</p>}
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="button" disabled={converting || !model.commercial_id} onClick={() => void confirmConversion()}>Valider la conversion</Button>
+                        <Button type="button" variant="outline" disabled={converting} onClick={() => setConversion(null)}>Annuler</Button>
+                      </div>
+                    </div>}
 
                     {/* Nom + alerte doublons */}
                     <div className="col-span-2">
@@ -1122,6 +1179,7 @@ export const EstablishmentSheet = ({
                 <EstablishmentContacts
                   contacts={contacts}
                   establishmentId={currentEstablishmentId}
+                  canEdit={canEdit}
                   onContactsUpdate={fetchContactsOnly}
                 />
 

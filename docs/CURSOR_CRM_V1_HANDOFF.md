@@ -63,6 +63,12 @@ Maximum 20 resultats. Le CRM fait confirmer le choix, relit le client par son ma
 
 ## Operations du pont agence vers CRM
 
+### Redéclenchement d’un ancien client
+
+Le CRM refuse un nouvel apport si ses données montrent du CA ou une estimation issue du planning dans les douze derniers mois. Une absence de données CRM ne certifie pas l’absence d’activité. La direction vérifie le CA et les planifications directement dans l’App Agence et consigne la période et la source dans la fiche CRM. Aucune évolution Agence n’est nécessaire pour cette validation manuelle.
+
+Une future validation automatique nécessiterait, pour le client rapproché, une preuve de couverture exhaustive sur les douze mois pour le CA ERP et les missions planifiées, ainsi que l’indication d’activité sur chacun des deux volets. Une estimation de CA à zéro ou une date de dernière mission seule ne fournit pas cette preuve.
+
 - `set_crm_objectives` accepte `marginReference: "avant_cet" | "apres_cet"`.
 - `get_commission_rules` retourne les versions du bareme.
 - `set_commission_rules` recoit `effectiveFrom` et exactement trois paliers avec des taux decimaux. Exemple : `{ "monthFrom": 1, "monthTo": 12, "baseRate": 0.05, "bonusRate": 0.02 }`.
