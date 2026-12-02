@@ -743,6 +743,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      crm_reporting_finance_v1: {
+        Args: { p_user_id?: string | null; p_year: number }
+        Returns: Json
+      }
       crm_commission_totals_v1: {
         Args: { p_user_id?: string | null; p_year: number }
         Returns: { commission: number; period_code: string }[]

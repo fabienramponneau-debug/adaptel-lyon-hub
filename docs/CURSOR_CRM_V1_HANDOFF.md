@@ -22,7 +22,17 @@ Chaque ligne confirmee doit fournir sans ambiguite :
 
 Le CRM refuse tout le lot si une ligne ne contient pas les deux marges ou les heures facturees. L'ancien champ `margin` n'est volontairement pas utilise : cote agence il represente l'apres-CET et ne doit jamais alimenter `performances_clients.marge`.
 
-Les appels sont limites aux UUID deja rapproches, par lots de 500. Si aucun client n'est rapproche, le CRM n'appelle pas l'agence.
+Les réels détaillés restent limités aux UUID déjà rapprochés, par lots de 500.
+
+### Couverture ERP globale
+
+Sur le premier lot d’une synchronisation globale, le CRM ajoute `includeErpCoverage: true` à `list_monthly_actuals`. L’App Agence renvoie le champ optionnel `erpMonths` à côté de `actuals`, dans la même réponse. Si aucun client n’est rapproché, cette demande peut contenir `agencyClientIds: []`. Elle doit alors renvoyer `actuals: []` et la couverture globale.
+
+Chaque élément de `erpMonths` contient `periodCode` (AAAA-MM), `revenue`, `marginBeforeCet`, `marginAfterCet` et `hoursBilled` (nombres JSON), `confirmedAgencyClientIds` (UUID uniques) et `unmatchedErpRows` (entier positif ou nul). Fournir un seul élément par mois ERP confirmé dans la période, même si le total est nul. Omettre les mois sans données confirmées.
+
+Les quatre montants proviennent des totaux ERP agence de référence et incluent les lignes non rattachées. La liste d’UUID couvre tous les clients reconnus dont le réel mensuel est confirmé, indépendamment du lot demandé. `unmatchedErpRows` couvre les lignes ERP confirmées dépourvues de client agence, y compris les lignes internes. Le bilan compte un réel par couple client reconnu et mois, puis ajoute les lignes ERP non rattachées. Chaque réel transmis doit appartenir à cette liste pour son mois. Le contrat de `actuals` reste identique.
+
+Si une version agence antérieure omet `erpMonths`, l’import des réels détaillés reste compatible et le CRM signale l’absence de couverture globale. Recette commune requise avec la réponse étendue avant validation de la publication.
 
 ## Recherche de clients agence
 

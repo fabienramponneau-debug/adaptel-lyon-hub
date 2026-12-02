@@ -176,7 +176,6 @@ Deno.serve(async (request) => {
     let linkedQuery = admin
       .from("establishments")
       .select("id, agency_client_id, commercial_id")
-      .eq("statut", "client")
       .not("agency_client_id", "is", null);
     const requestedAgencyIds = Array.isArray(body?.agencyClientIds)
       ? [...new Set(body.agencyClientIds.map(clean).filter(Boolean))]
@@ -184,9 +183,14 @@ Deno.serve(async (request) => {
     if (requestedAgencyIds.length > 500) return json({ error: "500 clients maximum par synchronisation ciblée." }, 400);
     if (requestedAgencyIds.length) linkedQuery = linkedQuery.in("agency_client_id", requestedAgencyIds);
 
-    const { data: linkedClients, error: linkedError } = await linkedQuery;
-    if (linkedError) throw linkedError;
-    const links = linkedClients ?? [];
+    const pageSize = 1000;
+    const links = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await linkedQuery.order("id").range(offset, offset + pageSize - 1);
+      if (error) throw error;
+      links.push(...(data ?? []));
+      if ((data?.length ?? 0) < pageSize) break;
+    }
     const linkByAgencyId = new Map(links.map((item) => [item.agency_client_id, item]));
     const assignmentHistoryByEstablishment = new Map();
     for (const establishmentIds of chunk(links.map((link) => link.id), 100)) {
@@ -199,27 +203,26 @@ Deno.serve(async (request) => {
       if (historyError) throw historyError;
       for (const item of historyRows ?? []) {
         const history = assignmentHistoryByEstablishment.get(item.etablissement_id) ?? [];
-        history.push(item);
+        history.push({ ...item, changed_at: Date.parse(item.changed_at) });
         assignmentHistoryByEstablishment.set(item.etablissement_id, history);
       }
     }
     const commercialForPeriod = (link, periodCode) => {
       const history = assignmentHistoryByEstablishment.get(link.id) ?? [];
-      const periodEnd = nextPeriodStart(periodCode);
+      const periodEnd = Date.parse(nextPeriodStart(periodCode));
       const lastEffective = [...history].reverse().find((item) => item.changed_at < periodEnd);
       if (lastEffective) return lastEffective.new_commercial_id;
       const firstLater = history.find((item) => item.changed_at >= periodEnd);
-      return firstLater?.previous_commercial_id ?? link.commercial_id;
+      return firstLater ? firstLater.previous_commercial_id : link.commercial_id;
     };
     const allActuals = [];
+    let erpMonths = null;
+    let coverageJournal = null;
     const actorName = `${profile.prenom ?? ""} ${profile.nom ?? ""}`.trim() || null;
 
     const linkedAgencyIds = [...linkByAgencyId.keys()];
-    if (linkedAgencyIds.length === 0) {
-      return json({ ok: true, linkedClients: 0, importedActuals: 0, insertedActuals: 0, updatedActuals: 0, unchangedActuals: 0, skippedWithoutCommercial: 0, skippedInvalid: 0, fromPeriod, toPeriod });
-    }
-    const agencyIdBatches = chunk(linkedAgencyIds, 500);
-    for (const agencyIds of agencyIdBatches) {
+    const agencyIdBatches = linkedAgencyIds.length || requestedAgencyIds.length ? chunk(linkedAgencyIds, 500) : [[]];
+    for (const [batchIndex, agencyIds] of agencyIdBatches.entries()) {
       const requestId = crypto.randomUUID();
       const { data: journal, error: journalError } = await admin
         .from("agency_bridge_journal")
@@ -246,12 +249,15 @@ Deno.serve(async (request) => {
             operation: "list_monthly_actuals",
             requestId,
             agencyClientIds: agencyIds,
+            ...(batchIndex === 0 && !requestedAgencyIds.length ? { includeErpCoverage: true } : {}),
             fromPeriod,
             toPeriod,
           }),
         });
         responseStatus = response.status;
         responseBody = await response.json().catch(() => ({ error: "Réponse agence illisible." }));
+        // Seul le CRM peut marquer une couverture comme conciliée.
+        if (responseBody && typeof responseBody === "object") delete responseBody.crmCoverageVerified;
         await admin.from("agency_bridge_journal").update({
           status: response.ok ? "success" : "error",
           response_status: response.status,
@@ -259,7 +265,11 @@ Deno.serve(async (request) => {
           error_message: response.ok ? null : clean(responseBody?.error) || "Erreur agence.",
           completed_at: new Date().toISOString(),
         }).eq("id", journal.id);
-        if (!response.ok) return json({ error: responseBody?.error ?? "Lecture agence impossible." }, response.status);
+        if (!response.ok) {
+          // Ancien contrat : une demande globale sans aucun UUID est refusée.
+          if (!agencyIds.length && response.status === 400 && responseBody?.code === "parametres_invalides") continue;
+          return json({ error: responseBody?.error ?? "Lecture agence impossible." }, response.status);
+        }
       } catch (error) {
         await admin.from("agency_bridge_journal").update({
           status: "error",
@@ -273,22 +283,31 @@ Deno.serve(async (request) => {
       if (!Array.isArray(responseBody?.actuals)) {
         throw new Error("La réponse agence ne contient pas la liste des réels attendue.");
       }
+      if (batchIndex === 0 && !requestedAgencyIds.length && Object.hasOwn(responseBody, "erpMonths")) {
+        if (!Array.isArray(responseBody.erpMonths)) {
+          return json({ error: "Couverture ERP agence invalide ; aucune donnée CRM n’a été modifiée." }, 502);
+        }
+        erpMonths = responseBody.erpMonths;
+        coverageJournal = { id: journal.id, responseBody };
+      }
       allActuals.push(...responseBody.actuals);
     }
 
     const rows = [];
     let skippedWithoutCommercial = 0;
     let skippedInvalid = 0;
+    const receivedKeys = new Set();
     for (const actual of allActuals) {
       const agencyClientId = clean(actual?.agencyClientId);
       const periodCode = clean(actual?.periodCode);
-      const revenue = Number(actual?.revenue);
+      const revenue = actual?.revenue;
       const marginBeforeCet = actual?.marginBeforeCet;
       const marginAfterCet = actual?.marginAfterCet;
       const hoursBilled = actual?.hoursBilled;
       const confirmedAt = clean(actual?.confirmedAt);
       const link = linkByAgencyId.get(agencyClientId);
-      if (!link || !validPeriod(periodCode) || !Number.isFinite(revenue) || revenue < 0
+      const key = `${agencyClientId}|${periodCode}`;
+      if (!link || receivedKeys.has(key) || !validPeriod(periodCode) || !Number.isFinite(revenue) || revenue < 0
         || !Number.isFinite(marginBeforeCet) || !Number.isFinite(marginAfterCet)
         || !Number.isFinite(hoursBilled) || hoursBilled < 0
         || !Number.isFinite(Date.parse(confirmedAt))
@@ -296,11 +315,8 @@ Deno.serve(async (request) => {
         skippedInvalid += 1;
         continue;
       }
+      receivedKeys.add(key);
       const historicalCommercialId = commercialForPeriod(link, periodCode);
-      if (!historicalCommercialId) {
-        skippedWithoutCommercial += 1;
-        continue;
-      }
       rows.push({
         user_id: historicalCommercialId,
         etablissement_id: link.id,
@@ -325,63 +341,96 @@ Deno.serve(async (request) => {
       }, 502);
     }
 
+    let coverage = null;
+    if (erpMonths !== null) {
+      const periods = new Set();
+      const distinctKeys = new Set();
+      coverage = { erpRows: 0, withoutLink: 0, unrecognizedErp: 0, notTransmitted: 0 };
+      for (const month of erpMonths) {
+        if (!validPeriod(month?.periodCode) || month.periodCode < fromPeriod || month.periodCode > toPeriod
+          || periods.has(month.periodCode) || !Array.isArray(month.confirmedAgencyClientIds)
+          || !month.confirmedAgencyClientIds.every((id) => typeof id === "string" && validUuid(id))
+          || new Set(month.confirmedAgencyClientIds).size !== month.confirmedAgencyClientIds.length
+          || !Number.isSafeInteger(month.unmatchedErpRows) || month.unmatchedErpRows < 0
+          || !Number.isFinite(month.revenue) || !Number.isFinite(month.marginBeforeCet)
+          || !Number.isFinite(month.marginAfterCet) || !Number.isFinite(month.hoursBilled) || month.hoursBilled < 0) {
+          return json({ error: "Couverture ERP agence invalide ; aucune donnée CRM n’a été modifiée." }, 502);
+        }
+        periods.add(month.periodCode);
+        coverage.erpRows += month.confirmedAgencyClientIds.length + month.unmatchedErpRows;
+        coverage.unrecognizedErp += month.unmatchedErpRows;
+        for (const id of month.confirmedAgencyClientIds) {
+          const key = `${id}|${month.periodCode}`;
+          distinctKeys.add(key);
+          if (!linkByAgencyId.has(id)) coverage.withoutLink++;
+          else if (!receivedKeys.has(key)) coverage.notTransmitted++;
+        }
+      }
+      if ([...receivedKeys].some((key) => !distinctKeys.has(key))) {
+        return json({ error: "La couverture ERP ne correspond pas aux réels reçus ; aucune donnée CRM n’a été modifiée." }, 502);
+      }
+    }
+
     // Une réattribution ne doit jamais dupliquer ni déplacer rétroactivement un
     // mois déjà clôturé. Une ligne agence existante conserve donc son user_id ;
     // seules les nouvelles périodes prennent le commercial actuellement attribué.
     const existingByKey = new Map();
-    for (const establishmentIds of chunk(links.map((link) => link.id), 500)) {
+    const receivedEstablishments = new Set(rows.map((row) => row.etablissement_id));
+    const synchronizedPeriods = new Set();
+    for (let offset = 0; rows.length > 0; offset += pageSize) {
       const { data: existingRows, error: existingError } = await admin
         .from("performances_clients")
         .select("id, user_id, etablissement_id, agency_client_id, period_code, source, chiffre_affaires, marge, marge_apres_cet, heures_facturees, statut_cloture, cloture_at")
-        .in("etablissement_id", establishmentIds)
         .gte("period_code", fromPeriod)
-        .lte("period_code", toPeriod);
+        .lte("period_code", toPeriod)
+        .order("id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
       if (existingError) throw existingError;
       for (const existing of existingRows ?? []) {
+        if (existing.source === "agence" && existing.statut_cloture === "confirme") {
+          synchronizedPeriods.add(existing.period_code);
+        }
+        if (!receivedEstablishments.has(existing.etablissement_id)) continue;
         const key = `${existing.etablissement_id}|${existing.period_code}`;
         if (existingByKey.has(key)) {
           return json({ error: "Plusieurs résultats CRM existent pour un même client et un même mois ; synchronisation annulée." }, 409);
         }
         existingByKey.set(key, existing);
       }
+      if ((existingRows?.length ?? 0) < pageSize) break;
     }
 
     const updates = [];
     const inserts = [];
-    const reopenedIds = [];
     let unchangedActuals = 0;
+    let skippedManual = 0;
     for (const row of rows) {
       const existing = existingByKey.get(`${row.etablissement_id}|${row.period_code}`);
       if (!existing) {
-        inserts.push(row);
+        if (!row.user_id) {
+          skippedWithoutCommercial++;
+          continue;
+        }
+        // Un complément d'un mois déjà importé ne doit pas créer de prime.
+        inserts.push(synchronizedPeriods.has(row.period_code)
+          ? { ...row, prime_montant: 0, prime_taux: 0 } : row);
         continue;
       }
       if (existing.source !== "agence") {
-        return json({ error: "Un résultat saisi directement dans le CRM existe déjà pour cette période ; synchronisation annulée." }, 409);
+        skippedManual++;
+        continue;
       }
       const sameAmounts = Number(existing.chiffre_affaires) === row.chiffre_affaires
         && Number(existing.marge) === row.marge
-        && Number(existing.marge_apres_cet) === row.marge_apres_cet
-        && Number(existing.heures_facturees) === row.heures_facturees;
+        && existing.marge_apres_cet != null && Number(existing.marge_apres_cet) === row.marge_apres_cet
+        && existing.heures_facturees != null && Number(existing.heures_facturees) === row.heures_facturees;
       const incomingConfirmation = new Date(row.cloture_at).getTime();
       const existingConfirmation = existing.cloture_at ? new Date(existing.cloture_at).getTime() : 0;
       if (existing.statut_cloture === "confirme" && (sameAmounts || incomingConfirmation <= existingConfirmation)) {
         unchangedActuals += 1;
         continue;
       }
-      if (existing.statut_cloture === "confirme") reopenedIds.push(existing.id);
       updates.push({ ...row, id: existing.id, user_id: existing.user_id });
-    }
-
-    // Une nouvelle confirmation agence plus recente est une revision explicite.
-    // Le passage intermediaire en brouillon permet au trigger unique de figer le
-    // nouveau snapshot de prime ; les autres mois confirmes restent intacts.
-    for (const idBatch of chunk(reopenedIds, 500)) {
-      const { error: reopenError } = await admin
-        .from("performances_clients")
-        .update({ statut_cloture: "brouillon", cloture_at: null, cloture_by: null })
-        .in("id", idBatch);
-      if (reopenError) throw reopenError;
     }
 
     for (const rowBatch of chunk(updates, 500)) {
@@ -398,14 +447,24 @@ Deno.serve(async (request) => {
       if (insertError) throw insertError;
     }
 
+    if (coverageJournal && coverage) {
+      const { error } = await admin.from("agency_bridge_journal").update({
+        response_body: { ...coverageJournal.responseBody, crmCoverageVerified: true },
+      }).eq("id", coverageJournal.id);
+      if (error) return json({ error: "Réels traités, mais la couverture ERP n’a pas pu être enregistrée." }, 500);
+    }
+
     return json({
       ok: true,
       linkedClients: links.length,
+      receivedActuals: receivedKeys.size,
+      erpCoverage: coverage,
       importedActuals: inserts.length + updates.length,
       insertedActuals: inserts.length,
       updatedActuals: updates.length,
       unchangedActuals,
       skippedWithoutCommercial,
+      skippedManual,
       skippedInvalid,
       fromPeriod,
       toPeriod,

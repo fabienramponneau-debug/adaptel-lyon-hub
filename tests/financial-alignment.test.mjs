@@ -21,7 +21,9 @@ test("un seul moteur SQL versionné calcule et fige les primes", () => {
   assert.ok(migration.includes("client_triggered_by"));
   assert.ok(!bridge.includes("const commissionRate"));
   assert.ok(!reporting.includes("const commissionRate"));
-  assert.ok(reporting.includes("crm_commission_totals_v1"));
+  const consistency = read("supabase/migrations/20261202102420_crm_financial_consistency.sql");
+  assert.ok(reporting.includes("crm_reporting_finance_v1"));
+  assert.ok(consistency.includes("from public.crm_commission_totals_v1"));
   assert.ok(migration.includes("sum(coalesce(performance.prime_montant, 0))"));
 });
 

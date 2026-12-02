@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Building2, CheckCircle2, History, Plus, Save, Target, Trash2, Unlink } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useUserView } from "@/contexts/UserViewContext";
+import { portfolioCommercialId } from "@/lib/portfolio";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -37,8 +38,6 @@ interface HistoryRow {
   id: string;
   record_type: string;
   operation: string;
-  before_data: Record<string, unknown> | null;
-  after_data: Record<string, unknown> | null;
   changed_at: string;
   change_source: string;
   changer: { prenom: string | null; nom: string | null } | { prenom: string | null; nom: string | null }[] | null;
@@ -51,7 +50,6 @@ const recordLabel: Record<string, string> = { objectif_financier: "Objectif admi
 
 export function ClientPerformanceManager() {
   const { currentRole, currentUserId, selectedUserId, users } = useUserView();
-  const [managedUserId, setManagedUserId] = useState("");
   const [periodCode, setPeriodCode] = useState(format(new Date(), "yyyy-MM"));
   const [allRows, setRows] = useState<ClientRow[]>([]);
   const [prospects, setProspects] = useState<EstablishmentOption[]>([]);
@@ -62,33 +60,40 @@ export function ClientPerformanceManager() {
   const [objective, setObjective] = useState({ revenue: 0, margin: 0 });
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const loadSequence = useRef(0);
   const normalizedClientSearch = clientSearch.trim().toLocaleLowerCase("fr");
   const rows = useMemo(
     () => normalizedClientSearch ? allRows.filter((row) => row.nom.toLocaleLowerCase("fr").includes(normalizedClientSearch)) : allRows,
     [allRows, normalizedClientSearch]
   );
   const isAdmin = currentRole === "admin";
-  const activeUserId = isAdmin ? managedUserId : currentUserId ?? selectedUserId ?? "";
+  const activeUserId = isAdmin ? portfolioCommercialId(selectedUserId) : currentUserId;
   const activeUserLabel = users.find((user) => user.id === activeUserId)?.label ?? "ce commercial";
   const canEditForecasts = isAdmin || activeUserId === currentUserId;
 
   useEffect(() => {
-    if (!isAdmin || managedUserId) return;
-    const initialId = selectedUserId && selectedUserId !== "tous" ? selectedUserId : users[0]?.id ?? "";
-    setManagedUserId(initialId);
-  }, [isAdmin, managedUserId, selectedUserId, users]);
+    setSelectedProspectId("");
+    setClientSearch("");
+    setProspectSearch("");
+  }, [activeUserId]);
 
   const load = useCallback(async () => {
-    if (!activeUserId) { setRows([]); return; }
+    const sequence = ++loadSequence.current;
+    setRows([]);
+    setHistory([]);
+    setProspects([]);
+    setObjective({ revenue: 0, margin: 0 });
+    if (!activeUserId) { setLoading(false); return; }
     setLoading(true);
     const [triggeredResult, forecastResult, actualResult, prospectResult, historyResult, objectiveResult] = await Promise.all([
       db.from("establishments").select("id, nom, statut, agency_client_id, client_triggered_at").eq("actif", true).eq("statut", "client").eq("commercial_id", activeUserId).order("nom"),
       db.from("previsions_clients").select("id, etablissement_id, chiffre_affaires_previsionnel, marge_previsionnelle, chiffre_affaires_estime_planning, marge_estimee_planning").eq("user_id", activeUserId).eq("period_code", periodCode),
       db.from("performances_clients").select("id, etablissement_id, chiffre_affaires, marge, marge_apres_cet, heures_facturees, source, statut_cloture").eq("user_id", activeUserId).eq("period_code", periodCode),
       db.from("establishments").select("id, nom, statut, agency_client_id, client_triggered_at").eq("actif", true).eq("statut", "prospect").eq("commercial_id", activeUserId).order("nom"),
-      db.from("financial_change_history").select("id, record_type, operation, before_data, after_data, changed_at, change_source, changer:changed_by(prenom, nom)").eq("user_id", activeUserId).eq("period_code", periodCode).order("changed_at", { ascending: false }).limit(30),
+      db.from("financial_change_history").select("id, record_type, operation, changed_at, change_source, changer:changed_by(prenom, nom)").eq("user_id", activeUserId).eq("period_code", periodCode).order("changed_at", { ascending: false }).limit(30),
       db.from("objectifs_financiers").select("objectif_ca, objectif_marge").eq("user_id", activeUserId).eq("period_code", periodCode).maybeSingle(),
     ]);
+    if (sequence !== loadSequence.current) return;
     if (triggeredResult.error || forecastResult.error || actualResult.error || prospectResult.error || historyResult.error || objectiveResult.error) {
       toast.error("Impossible de charger le suivi financier des clients.");
       setLoading(false);
@@ -98,13 +103,20 @@ export function ClientPerformanceManager() {
     const triggered = (triggeredResult.data ?? []) as EstablishmentOption[];
     const forecasts = forecastResult.data ?? [];
     const actuals = actualResult.data ?? [];
+    const portfolioProspects = (prospectResult.data ?? []) as EstablishmentOption[];
     const existingIds = new Set(triggered.map((client) => client.id));
+    const prospectById = new Map(portfolioProspects.map((client) => [client.id, client]));
     const extraIds = [...new Set([...forecasts.map((item) => item.etablissement_id), ...actuals.map((item) => item.etablissement_id)])].filter((id) => !existingIds.has(id));
-    let extras: EstablishmentOption[] = [];
-    if (extraIds.length > 0) {
-      const extraResult = await db.from("establishments").select("id, nom, statut, agency_client_id, client_triggered_at").in("id", extraIds).order("nom");
+    const extras = extraIds.flatMap((id) => {
+      const prospect = prospectById.get(id);
+      return prospect ? [prospect] : [];
+    });
+    const missingIds = extraIds.filter((id) => !prospectById.has(id));
+    if (missingIds.length > 0) {
+      const extraResult = await db.from("establishments").select("id, nom, statut, agency_client_id, client_triggered_at").in("id", missingIds).order("nom");
+      if (sequence !== loadSequence.current) return;
       if (extraResult.error) toast.error("Certains prospects prévisionnels n’ont pas pu être chargés.");
-      else extras = (extraResult.data ?? []) as EstablishmentOption[];
+      else extras.push(...(extraResult.data ?? []) as EstablishmentOption[]);
     }
 
     const forecastByClient = new Map(forecasts.map((item) => [item.etablissement_id, item]));
@@ -137,7 +149,7 @@ export function ClientPerformanceManager() {
       };
     }));
     const visibleIds = new Set(establishments.map((item) => item.id));
-    setProspects(((prospectResult.data ?? []) as EstablishmentOption[]).filter((item) => !visibleIds.has(item.id)));
+    setProspects(portfolioProspects.filter((item) => !visibleIds.has(item.id)));
     setHistory((historyResult.data ?? []) as HistoryRow[]);
     setObjective({
       revenue: Number(objectiveResult.data?.objectif_ca ?? 0),
@@ -206,7 +218,9 @@ export function ClientPerformanceManager() {
     if (error) toast.error(error.message); else { toast.success(confirm ? "Résultats validés et mois clôturé." : "Données du mois enregistrées."); await load(); }
   };
 
-  if (!activeUserId) return <Card><CardContent className="p-6 text-sm text-muted-foreground">Aucun commercial actif disponible.</CardContent></Card>;
+  if (!activeUserId) return <Card><CardContent className="p-6 text-sm text-muted-foreground">
+    {isAdmin ? "Sélectionnez un commercial dans le filtre Vue pour son suivi mensuel. Le total agence est dans le pilotage financier." : "Aucun commercial actif disponible."}
+  </CardContent></Card>;
 
   const summary = [
     { label: "Objectif fixé par l’admin", revenue: objective.revenue, margin: objective.margin },
@@ -223,9 +237,8 @@ export function ClientPerformanceManager() {
   return (
     <Card>
       <CardHeader className="gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5 text-[#840404]" />Suivi mensuel par client</CardTitle><p className="mt-1 max-w-3xl text-sm text-muted-foreground">Clients attribués au commercial et prospects ajoutés volontairement au prévisionnel. L’objectif admin reste verrouillé.</p></div>
+        <div><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5 text-[#840404]" />Suivi mensuel par client</CardTitle><p className="mt-1 max-w-3xl text-sm text-muted-foreground">Réels confirmés, clients du portefeuille et prospects ajoutés au prévisionnel. L’objectif admin reste verrouillé.</p></div>
         <div className="grid w-full gap-3 sm:grid-cols-2 lg:w-auto lg:min-w-[420px]">
-          {isAdmin && <div className="space-y-2"><Label htmlFor="client-finance-user">Commercial</Label><select id="client-finance-user" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={managedUserId} onChange={(event) => { setManagedUserId(event.target.value); setClientSearch(""); setProspectSearch(""); }}><option value="">Choisir un commercial</option>{users.map((user) => <option key={user.id} value={user.id}>{user.label}</option>)}</select></div>}
           <div className="space-y-2"><Label htmlFor="client-finance-month">Mois</Label><Input id="client-finance-month" type="month" value={periodCode} onChange={(event) => setPeriodCode(event.target.value)} /></div>
         </div>
       </CardHeader>

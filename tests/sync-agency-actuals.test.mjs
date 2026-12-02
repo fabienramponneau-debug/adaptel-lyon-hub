@@ -9,7 +9,7 @@ const { outputText } = ts.transpileModule(source.replace(/^import .*;$/m, ""), {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 });
 const valid = {
-  agencyClientId: "agency-client",
+  agencyClientId: "00000000-0000-4000-8000-000000000101",
   periodCode: "2026-10",
   revenue: 100,
   marginBeforeCet: 20,
@@ -18,14 +18,31 @@ const valid = {
   confirmedAt: "2026-11-01T12:00:00Z",
 };
 
-async function sync(actuals) {
+const prospect = { id: "establishment", agency_client_id: valid.agencyClientId, commercial_id: "commercial", statut: "prospect" };
+const existing = {
+  id: "actual",
+  user_id: "historical-commercial",
+  etablissement_id: prospect.id,
+  period_code: valid.periodCode,
+  source: "agence",
+  statut_cloture: "confirme",
+  cloture_at: "2026-10-31T12:00:00Z",
+  chiffre_affaires: 50,
+  marge: 9,
+  marge_apres_cet: 8,
+  heures_facturees: 5,
+};
+
+async function sync(actuals, { establishments = [prospect], performances = [], history = [], coverage, targeted = false } = {}) {
   const financialWrites = [];
+  const journalWrites = [];
+  const requests = [];
   let handler;
   const tables = {
-    establishments: [{ id: "establishment", agency_client_id: valid.agencyClientId, commercial_id: "commercial" }],
-    establishment_assignment_history: [],
+    establishments,
+    establishment_assignment_history: history,
     agency_bridge_journal: { id: "journal" },
-    performances_clients: [],
+    performances_clients: performances,
   };
   const createClient = () => ({
     from(table) {
@@ -38,9 +55,14 @@ async function sync(actuals) {
       for (const method of ["select", "eq", "not", "in", "order", "range", "single", "gte", "lte"]) {
         query[method] = () => query;
       }
+      query.eq = (column) => {
+        assert.ok(table !== "establishments" || column !== "statut", "Un prospect rapproché ne doit pas être filtré");
+        return query;
+      };
       for (const method of ["insert", "update", "upsert"]) {
         query[method] = (payload) => {
           if (table === "performances_clients") financialWrites.push({ method, payload });
+          if (table === "agency_bridge_journal") journalWrites.push(payload);
           return query;
         };
       }
@@ -50,15 +72,18 @@ async function sync(actuals) {
   runInNewContext(outputText, {
     Deno: { env: { get: () => "test-secret" }, serve: (callback) => { handler = callback; } },
     createClient,
-    fetch: async () => Response.json({ actuals }),
+    fetch: async (_url, init) => {
+      requests.push(JSON.parse(init.body));
+      return Response.json({ actuals, ...(coverage !== undefined ? { erpMonths: coverage } : {}) });
+    },
     Request, Response, TextEncoder, crypto,
   });
   const response = await handler(new Request("http://localhost", {
     method: "POST",
     headers: { "x-adaptel-cron-secret": "test-secret" },
-    body: JSON.stringify({ fromPeriod: "2026-10", toPeriod: "2026-11" }),
+    body: JSON.stringify({ fromPeriod: "2026-10", toPeriod: "2026-11", ...(targeted ? { agencyClientIds: [valid.agencyClientId] } : {}) }),
   }));
-  return { status: response.status, body: await response.json(), financialWrites };
+  return { status: response.status, body: await response.json(), financialWrites, journalWrites, requests };
 }
 
 for (const field of ["marginBeforeCet", "marginAfterCet", "hoursBilled"]) {
@@ -86,4 +111,68 @@ test("la fonction Edge rejette tout le lot si une ligne est invalide", async () 
   assert.equal(result.status, 502);
   assert.equal(result.body.skippedInvalid, 1);
   assert.equal(result.financialWrites.length, 0);
+});
+
+test("un prospect rapproché contribue au commercial du mois sans réécriture de son statut ni prime de rattrapage", async () => {
+  const result = await sync([valid], { performances: [{ ...existing, etablissement_id: "other" }], targeted: true });
+  assert.equal(result.status, 200);
+  assert.equal(result.requests[0].includeErpCoverage, undefined);
+  const row = result.financialWrites[0].payload[0];
+  assert.equal(row.user_id, "commercial");
+  assert.equal(row.statut_cloture, "confirme");
+  assert.equal(row.prime_taux, 0);
+  assert.equal(row.prime_montant, 0);
+});
+
+test("une attribution ultérieure ne transforme pas un mois historiquement sans commercial", async () => {
+  const result = await sync([valid], { history: [{
+    etablissement_id: prospect.id, previous_commercial_id: null, new_commercial_id: "commercial", changed_at: "2026-11-10T00:00:00Z",
+  }] });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.skippedWithoutCommercial, 1);
+  assert.equal(result.financialWrites.length, 0);
+});
+
+test("une révision ERP garde le commercial historique et ne rouvre pas la prime", async () => {
+  const result = await sync([valid], { performances: [existing] });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.updatedActuals, 1);
+  assert.equal(result.financialWrites.length, 1);
+  const row = result.financialWrites[0].payload[0];
+  assert.equal(row.user_id, existing.user_id);
+  assert.equal(row.statut_cloture, "confirme");
+  assert.equal(row.prime_montant, undefined);
+  assert.deepEqual([row.chiffre_affaires, row.marge, row.marge_apres_cet, row.heures_facturees], [100, 20, 15, 10]);
+});
+
+test("le bilan distingue les réels reçus, non reliés, non transmis et non reconnus", async () => {
+  const notTransmitted = "00000000-0000-4000-8000-000000000102";
+  const withoutLink = "00000000-0000-4000-8000-000000000103";
+  const month = { periodCode: valid.periodCode, revenue: 450, marginBeforeCet: 80, marginAfterCet: 78,
+    hoursBilled: 42, confirmedAgencyClientIds: [valid.agencyClientId, notTransmitted, withoutLink], unmatchedErpRows: 1 };
+  const result = await sync([valid], {
+    establishments: [{ ...prospect, commercial_id: null }, { ...prospect, id: "other", agency_client_id: notTransmitted }],
+    coverage: [month],
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.requests.length, 1);
+  assert.equal(result.requests[0].includeErpCoverage, true);
+  assert.equal(result.body.receivedActuals, 1);
+  assert.equal(result.body.skippedWithoutCommercial, 1);
+  assert.deepEqual(result.body.erpCoverage, { erpRows: 4, withoutLink: 1, unrecognizedErp: 1, notTransmitted: 1 });
+  assert.equal(result.financialWrites.length, 0);
+  assert.equal(result.journalWrites.at(-1).response_body.crmCoverageVerified, true);
+  assert.deepEqual(result.journalWrites.at(-1).response_body.erpMonths, [month]);
+  const noLinks = await sync([], { establishments: [], coverage: [month] });
+  assert.deepEqual(noLinks.requests[0].agencyClientIds, []);
+  assert.equal(noLinks.body.erpCoverage.withoutLink, 3);
+  assert.equal((await sync([valid])).body.erpCoverage, null);
+});
+
+test("un doublon ou une couverture incohérente ne donne lieu à aucun résultat financier", async () => {
+  for (const result of [await sync([valid, valid]), await sync([valid], { coverage: [] }), await sync([valid], { coverage: null })]) {
+    assert.equal(result.status, 502);
+    assert.equal(result.financialWrites.length, 0);
+    assert.ok(!result.journalWrites.some((entry) => entry.response_body?.crmCoverageVerified));
+  }
 });
