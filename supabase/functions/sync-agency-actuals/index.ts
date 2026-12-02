@@ -144,6 +144,7 @@ Deno.serve(async (request) => {
       if (profile.role !== "admin" && establishment.commercial_id !== caller?.id) return json({ error: "Cette fiche n'est pas dans votre portefeuille." }, 403);
       if (establishment.statut !== "client") return json({ error: "Passez d'abord la fiche en client actuel." }, 409);
       if (establishment.agency_client_id && establishment.agency_client_id !== agencyClientId) return json({ error: "Cette fiche est déjà rapprochée." }, 409);
+      if (establishment.erp_client_code && establishment.erp_client_code !== erpClientCode) return json({ error: "Cette fiche possède déjà un autre matricule ERP." }, 409);
 
       const agencyResponse = await callAgency("search_agency_clients", { q: erpClientCode });
       if (!agencyResponse.ok) return json({ error: agencyResponse.body?.error ?? "Vérification agence impossible." }, agencyResponse.status);
@@ -151,12 +152,19 @@ Deno.serve(async (request) => {
       if (!trustedClient) return json({ error: "Le client agence sélectionné n'a pas pu être confirmé." }, 409);
       const { data: conflict } = await admin.from("establishments").select("id").or(`agency_client_id.eq.${agencyClientId},erp_client_code.eq.${erpClientCode}`).neq("id", establishmentId).limit(1).maybeSingle();
       if (conflict) return json({ error: "Ce client agence est déjà lié à une autre fiche CRM." }, 409);
-      const { data: linked, error: linkError } = await admin.from("establishments").update({
+      let linkQuery = admin.from("establishments").update({
         agency_client_id: agencyClientId,
         erp_client_code: erpClientCode,
         siret: clean(trustedClient?.siret) || null,
-      }).eq("id", establishmentId).select("id, agency_client_id, erp_client_code, siret, commercial_id, client_triggered_by, client_triggered_at").single();
-      if (linkError) return json({ error: linkError.message }, 409);
+      }).eq("id", establishmentId).eq("statut", "client");
+      if (profile.role !== "admin") linkQuery = linkQuery.eq("commercial_id", caller.id);
+      linkQuery = establishment.agency_client_id
+        ? linkQuery.eq("agency_client_id", agencyClientId) : linkQuery.is("agency_client_id", null);
+      linkQuery = establishment.erp_client_code
+        ? linkQuery.eq("erp_client_code", erpClientCode) : linkQuery.is("erp_client_code", null);
+      const { data: linked, error: linkError } = await linkQuery
+        .select("id, agency_client_id, erp_client_code, siret, commercial_id, client_triggered_by, client_triggered_at").maybeSingle();
+      if (linkError || !linked) return json({ error: "La fiche ou son attribution a changé. Rechargez-la puis réessayez." }, 409);
       return json({ client: linked });
     }
 

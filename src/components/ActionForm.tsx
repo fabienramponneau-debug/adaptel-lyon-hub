@@ -574,7 +574,6 @@ export function ActionForm({
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="prospect">Prospect</SelectItem>
-                        <SelectItem value="client">Client</SelectItem>
                         <SelectItem value="ancien_client">
                           Ancien client
                         </SelectItem>

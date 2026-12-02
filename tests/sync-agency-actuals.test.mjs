@@ -176,3 +176,69 @@ test("un doublon ou une couverture incohérente ne donne lieu à aucun résultat
     assert.ok(!result.journalWrites.some((entry) => entry.response_body?.crmCoverageVerified));
   }
 });
+
+test("le rapprochement Edge contrôle le portefeuille jusqu’à l’écriture", async () => {
+  const establishmentId = "00000000-0000-4000-8000-000000000221";
+  const callerId = "00000000-0000-4000-8000-000000000222";
+  const otherId = "00000000-0000-4000-8000-000000000223";
+  const call = async ({ owner = callerId, role = "commercial", reassigned = false } = {}) => {
+    let handler;
+    let agencyRequests = 0;
+    let applied = 0;
+    const createClient = () => ({
+      auth: { getUser: async () => ({ data: { user: { id: callerId } } }) },
+      from(table) {
+        const criteria = new Map();
+        let update = null;
+        let conflict = false;
+        const query = {
+          select: () => query,
+          eq: (field, value) => { criteria.set(field, value); return query; },
+          is: (field, value) => { criteria.set(field, value); return query; },
+          or: () => { conflict = true; return query; },
+          neq: () => query,
+          limit: () => query,
+          insert: () => query,
+          update: (payload) => { update = payload; return query; },
+          single: () => query,
+          maybeSingle: () => query,
+          then(resolve, reject) {
+            let data;
+            if (table === "profiles") data = { id: callerId, role, actif: true };
+            else if (table === "agency_bridge_journal") data = { id: "journal" };
+            else if (conflict) data = null;
+            else if (!update) data = { id: establishmentId, statut: "client", commercial_id: owner };
+            else {
+              assert.equal(criteria.get("statut"), "client");
+              assert.equal(criteria.get("agency_client_id"), null);
+              assert.equal(criteria.get("erp_client_code"), null);
+              if (role === "commercial") assert.equal(criteria.get("commercial_id"), callerId);
+              const storedOwner = reassigned ? otherId : owner;
+              if (criteria.has("commercial_id") && criteria.get("commercial_id") !== storedOwner) data = null;
+              else { applied++; data = { id: establishmentId, ...update }; }
+            }
+            return Promise.resolve({ data, error: null }).then(resolve, reject);
+          },
+        };
+        return query;
+      },
+    });
+    runInNewContext(outputText, {
+      Deno: { env: { get: () => "test-secret" }, serve: (callback) => { handler = callback; } },
+      createClient, Request, Response, TextEncoder, crypto,
+      fetch: async () => {
+        agencyRequests++;
+        return Response.json({ clients: [{ agencyClientId: valid.agencyClientId, erpClientCode: "RECETTE" }] });
+      },
+    });
+    const response = await handler(new Request("http://localhost", {
+      method: "POST", headers: { Authorization: "Bearer mock" },
+      body: JSON.stringify({ operation: "link_agency_client", establishmentId, agencyClientId: valid.agencyClientId, erpClientCode: "RECETTE" }),
+    }));
+    return [response.status, applied, agencyRequests];
+  };
+  assert.deepEqual(await call({ owner: otherId }), [403, 0, 0]);
+  assert.deepEqual(await call({ reassigned: true }), [409, 0, 1]);
+  assert.deepEqual(await call(), [200, 1, 1]);
+  assert.deepEqual(await call({ role: "admin", owner: otherId }), [200, 1, 1]);
+});
