@@ -497,7 +497,11 @@ export const EstablishmentSheet = ({
       setConversion(null);
       setConversionEvidence("");
       if (establishmentId) await fetchAll();
-      else setModel((previous: any) => previous ? { ...previous, statut: "client", actif: true, client_triggered_at: data?.[0]?.converted_at, client_triggered_by: data?.[0]?.beneficiary_id } : previous);
+      else setModel((previous: any) => previous ? {
+        ...previous, statut: "client", actif: true, client_triggered_at: data?.[0]?.converted_at,
+        client_triggered_by: conversion === "apporte" ? previous.commercial_id : null,
+        prime_status: conversion === "apporte" ? "a_valider" : "historique",
+      } : previous);
       onUpdate();
     } finally {
       setConverting(false);
@@ -848,12 +852,18 @@ export const EstablishmentSheet = ({
               {model.statut === "client" &&
                 (triggeredByName || model.client_triggered_at) && (
                   <div>
-                    <span className="font-medium">Déclenché client :</span>
+                    <span className="font-medium">Déclenchement client</span>
                     {triggeredByName && (
                       <span className="ml-1 font-medium">
                         {triggeredByName}
                       </span>
                     )}
+              {model.statut === "client" && model.prime_status && <span>
+                {model.prime_status === "a_valider" ? "Prime en attente de validation"
+                  : model.prime_status === "validee" ? "Éligibilité à la prime validée"
+                  : model.prime_status === "refusee" ? "Éligibilité à la prime refusée"
+                  : "Client historique sans prime d’apport"}
+              </span>}
                     {model.client_triggered_at && (
                       <span className="ml-1">
                         le{" "}
@@ -957,11 +967,11 @@ export const EstablishmentSheet = ({
                       <label className="block text-sm">Type de conversion
                         <select className="ml-2 rounded-md border p-2" disabled={converting} value={conversion} onChange={(event) => setConversion(event.target.value as "historique" | "apporte")}>
                           <option value="historique">Client historique</option>
-                          {isAdmin && <option value="apporte">Client apporté · éligibilité validée</option>}
+                          <option value="apporte">Client apporté · prime à valider</option>
                         </select>
                       </label>
-                      {!isAdmin && <p className="text-sm text-slate-600">Pour un client apporté, demandez à la direction de réaliser la conversion.</p>}
-                      {conversion === "apporte" && <label className="block text-sm">Justification pour un ancien client ou un historique incomplet
+                      {conversion === "apporte" && <p className="text-sm text-slate-600">La direction statue sur la prime depuis l’App Agence. La date de déclenchement est enregistrée dès la déclaration.</p>}
+                      {conversion === "apporte" && <label className="block text-sm">Éléments d’historique pour un ancien client
                         <Textarea disabled={converting} maxLength={1000} value={conversionEvidence} onChange={(event) => setConversionEvidence(event.target.value)} placeholder="Source et période contrôlées dans l’App Agence. Confirmer l’absence de CA et de planification pendant douze mois." />
                       </label>}
                       {conversionError && <p role="alert" className="text-sm text-red-800">{conversionError}</p>}
