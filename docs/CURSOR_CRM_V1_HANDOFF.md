@@ -63,6 +63,21 @@ Maximum 20 resultats. Le CRM fait confirmer le choix, relit le client par son ma
 
 ## Operations du pont agence vers CRM
 
+### Objectifs et décisions de prime
+
+Ajouter ces six opérations à la liste **admin** de `crm-pont`. Les appels au CRM conservent l’enveloppe `operation`, `requestId` et `actor: { agencyUserId, prenom, nom }`, avec l’en-tête serveur `x-adaptel-sync-secret`.
+
+| Opération | Champs en plus de l’enveloppe | Réponse |
+|---|---|---|
+| `get_crm_agency_objective` | `periodCode` au format AAAA-MM | `{ objective: null \| { periodCode, objectiveRevenue, objectiveMargin, updatedAt } }` |
+| `set_crm_agency_objective` | `periodCode, objectiveRevenue, objectiveMargin` | Même format que la lecture |
+| `get_crm_action_objectives` | `userId, periodCode` | `{ userId, periodCode, activityObjectives: { visite, phoning, mailing, rdv } }`. Une cible absente vaut `null`. |
+| `set_crm_action_objectives` | `userId, periodCode, activityObjectives: { visite, phoning, mailing, rdv }` avec quatre entiers positifs ou nuls | `{ ok: true }` |
+| `list_pending_crm_commissions` | `offset` optionnel, 0 par défaut | `{ clients, nextOffset }`, 100 fiches par page. Chaque fiche contient `establishmentId, name, status, commercialId, declarantId, triggeredOn, declaredAt, needsHistoryReview, declarationEvidence`. |
+| `review_crm_commission` | `establishmentId, declaredAt` repris de la liste, `decision` égale à `validee` ou `refusee`, `manualEvidence` pour valider un redéclenchement | `{ primeStatus, decidedAt }`. Une déclaration changée ou déjà traitée renvoie 409. |
+
+Le mois et la date de clôture des réels doivent être compatibles avec la date de validation. Une validation tardive conserve la date de déclenchement et ne recrédite aucun mois antérieur. L’objectif agence est indépendant des objectifs individuels. La marge de comparaison pour cet objectif est la marge avant CET.
+
 ### Redéclenchement d’un ancien client
 
 Le CRM refuse un nouvel apport si ses données montrent du CA ou une estimation issue du planning dans les douze derniers mois. Une absence de données CRM ne certifie pas l’absence d’activité. La direction vérifie le CA et les planifications directement dans l’App Agence et consigne la période et la source dans la fiche CRM. Aucune évolution Agence n’est nécessaire pour cette validation manuelle.

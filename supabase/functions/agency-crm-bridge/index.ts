@@ -242,6 +242,86 @@ Deno.serve(async (request) => {
       return await respond({ ok: true });
     }
 
+    if (operation === "get_crm_agency_objective" || operation === "set_crm_agency_objective") {
+      const periodCode = clean(body?.periodCode);
+      if (!validPeriod(periodCode)) return await respond({ error: "Mois invalide." }, 400);
+      let query = admin.from("objectifs_financiers_agence");
+      if (operation === "set_crm_agency_objective") {
+        const revenue = numberOrNull(body?.objectiveRevenue);
+        const margin = numberOrNull(body?.objectiveMargin);
+        if (revenue === null || margin === null || Math.min(revenue, margin) < 0 || Math.max(revenue, margin) > 999999999999.99) {
+          return await respond({ error: "Objectif agence invalide." }, 400);
+        }
+        query = query.upsert({ period_code: periodCode, objectif_ca: revenue, objectif_marge: margin }, { onConflict: "period_code" });
+      }
+      const selected = query.select("period_code, objectif_ca, objectif_marge, updated_at");
+      const { data, error } = await (operation === "get_crm_agency_objective" ? selected.eq("period_code", periodCode).maybeSingle() : selected.single());
+      if (error) throw error;
+      return await respond({ objective: data ? { periodCode: data.period_code, objectiveRevenue: data.objectif_ca, objectiveMargin: data.objectif_marge, updatedAt: data.updated_at } : null });
+    }
+
+    if (operation === "get_crm_action_objectives" || operation === "set_crm_action_objectives") {
+      const userId = clean(body?.userId);
+      const periodCode = clean(body?.periodCode);
+      const types = ["visite", "phoning", "mailing", "rdv"];
+      if (!validUuid(userId) || !validPeriod(periodCode)) return await respond({ error: "Commercial ou mois invalide." }, 400);
+      if (operation === "set_crm_action_objectives") {
+        const values = body?.activityObjectives;
+        if (types.some((type) => !Number.isInteger(values?.[type]) || values[type] < 0 || values[type] > 2147483647)) {
+          return await respond({ error: "Les quatre objectifs d’activité doivent être des entiers positifs ou nuls." }, 400);
+        }
+        const { error } = await admin.rpc("save_crm_action_objectives", {
+          p_user_id: userId, p_period_code: periodCode, p_visite: values.visite,
+          p_phoning: values.phoning, p_mailing: values.mailing, p_rdv: values.rdv,
+        });
+        if (error) throw error;
+        return await respond({ ok: true });
+      }
+
+      const { data, error } = await admin.from("objectifs_actions").select("action_type, objectif")
+        .eq("user_id", userId).eq("period_code", periodCode).eq("period_type", "mois").in("action_type", types)
+        .order("updated_at", { ascending: false }).order("id", { ascending: false });
+      if (error) throw error;
+      const activityObjectives = Object.fromEntries(types.map((type) => [type, (data ?? []).find((item) => item.action_type === type)?.objectif ?? null]));
+      return await respond({ userId, periodCode, activityObjectives });
+    }
+
+    if (operation === "list_pending_crm_commissions") {
+      const offset = body?.offset ?? 0;
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2147483546) return await respond({ error: "Position de liste invalide." }, 400);
+      const { data, error } = await admin.from("establishments")
+        .select("id, nom, statut, commercial_id, client_triggered_by, client_triggered_at, client_conversion_history, prime_declared_at")
+        .eq("prime_status", "a_valider").order("prime_declared_at").order("id").range(offset, offset + 100);
+      if (error) throw error;
+      const clients = (data ?? []).slice(0, 100).map((item) => {
+        const event = item.client_conversion_history?.at(-1);
+        return {
+          establishmentId: item.id, name: item.nom, status: item.statut, commercialId: item.commercial_id,
+          declarantId: item.client_triggered_by, triggeredOn: item.client_triggered_at, declaredAt: item.prime_declared_at,
+          needsHistoryReview: event?.needs_history_review === true, declarationEvidence: event?.manual_evidence ?? null,
+        };
+      });
+      return await respond({ clients, nextOffset: (data?.length ?? 0) > 100 ? offset + 100 : null });
+    }
+
+    if (operation === "review_crm_commission") {
+      const establishmentId = clean(body?.establishmentId);
+      const declaredAt = clean(body?.declaredAt);
+      const decision = clean(body?.decision);
+      if (!validUuid(establishmentId) || !Number.isFinite(Date.parse(declaredAt)) || !["validee", "refusee"].includes(decision) || !actorName) {
+        return await respond({ error: "Déclaration, décision et nom de l’auteur agence obligatoires." }, 400);
+      }
+      const { data, error } = await admin.rpc("review_crm_commission_client", {
+        p_establishment_id: establishmentId, p_declared_at: declaredAt, p_decision: decision,
+        p_actor_id: actorAgencyUserId, p_actor_name: actorName, p_request_id: requestId,
+        p_manual_evidence: clean(body?.manualEvidence).slice(0, 1000) || null,
+      });
+      if (error?.code === "P0002") return await respond({ error: error.message }, 409);
+      if (error?.code === "22023") return await respond({ error: error.message }, 400);
+      if (error) throw error;
+      return await respond(data);
+    }
+
     if (operation === "get_commission_rules") {
       const { data, error } = await admin
         .from("commission_rules")
