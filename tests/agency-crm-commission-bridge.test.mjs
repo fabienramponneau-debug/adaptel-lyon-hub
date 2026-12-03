@@ -29,10 +29,11 @@ async function call(operation, fields = {}, withSecret = true) {
           agency_bridge_journal: { id },
           objectifs_financiers_agence: objective,
           objectifs_actions: [{ action_type: "visite", objectif: 4 }, { action_type: "visite", objectif: 2 }],
+          previsions_clients: [{ id, client: { agency_client_id: id, nom: "Client recette" }, chiffre_affaires_estime_planning: 0, planning_synced_at: declaredAt }],
           establishments: [{ id, nom: "Client recette", client_triggered_by: id, prime_declared_at: declaredAt, client_conversion_history: [] }],
         }[table];
         const query = { then: (resolve, reject) => Promise.resolve({ data, error: null }).then(resolve, reject) };
-        for (const method of ["select", "eq", "in", "range", "order", "maybeSingle", "single", "update", "insert", "upsert"]) {
+        for (const method of ["select", "eq", "in", "not", "range", "order", "maybeSingle", "single", "update", "insert", "upsert"]) {
           query[method] = (...args) => { calls.push({ table, method, args }); return query; };
         }
         return query;
@@ -48,11 +49,26 @@ async function call(operation, fields = {}, withSecret = true) {
 }
 
 test("les nouvelles opérations du pont sont interdites sans secret et n’écrivent rien", async () => {
-  for (const operation of ["get_crm_agency_objective", "set_crm_agency_objective", "get_crm_action_objectives", "set_crm_action_objectives", "list_pending_crm_commissions", "review_crm_commission"]) {
+  for (const operation of ["get_crm_agency_objective", "set_crm_agency_objective", "get_crm_action_objectives", "set_crm_action_objectives", "list_pending_crm_commissions", "review_crm_commission", "list_crm_planning_estimates"]) {
     const result = await call(operation, {}, false);
     assert.equal(result.status, 401);
     assert.equal(result.calls.length, 0);
   }
+});
+
+test("la lecture du planning conserve les montants synchronisés sans écriture métier", async () => {
+  const result = await call("list_crm_planning_estimates");
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, { periodCode, estimates: [{
+    agencyClientId: id, nom: "Client recette", chiffre_affaires_estime_planning: 0, planning_synced_at: declaredAt,
+  }] });
+  const calls = result.calls.filter((item) => item.table === "previsions_clients");
+  assert.ok(calls.some((item) => item.method === "not" && item.args[0] === "planning_synced_at"));
+  assert.ok(calls.some((item) => item.method === "eq" && item.args[1] === periodCode));
+  assert.ok(!calls.some((item) => ["upsert", "insert", "update"].includes(item.method)));
+  const invalid = await call("list_crm_planning_estimates", { periodCode: "2026-13" });
+  assert.equal(invalid.status, 400);
+  assert.ok(!invalid.calls.some((item) => item.table === "previsions_clients"));
 });
 
 test("l’objectif agence est lu et écrit indépendamment des objectifs commerciaux", async () => {

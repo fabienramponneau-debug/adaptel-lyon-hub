@@ -63,6 +63,12 @@ Maximum 20 resultats. Le CRM fait confirmer le choix, relit le client par son ma
 
 ## Operations du pont agence vers CRM
 
+### Contrôle du planning déjà transmis
+
+Ajouter `list_crm_planning_estimates` à la liste **admin** de `crm-pont`, avec `periodCode` au format AAAA-MM. Conserver le secret serveur et l’enveloppe habituelle `requestId` / `actor`.
+
+La réponse est `{ periodCode, estimates: [{ agencyClientId, nom, chiffre_affaires_estime_planning, planning_synced_at }] }`. Les lignes sont celles réellement synchronisées et toujours rapprochées dans le CRM. Un zéro synchronisé est un montant valide. Quand le client est absent de la réponse, afficher « Pas de planning ». Pour le contrôle d’octobre, joindre cette réponse et les réels ERP d’octobre par `agencyClientId`. L’appel lit les prévisions stockées et ne relance aucun calcul ni envoi.
+
 ### Objectifs et décisions de prime
 
 Ajouter ces six opérations à la liste **admin** de `crm-pont`. Les appels au CRM conservent l’enveloppe `operation`, `requestId` et `actor: { agencyUserId, prenom, nom }`, avec l’en-tête serveur `x-adaptel-sync-secret`.

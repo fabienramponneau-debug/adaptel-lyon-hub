@@ -64,7 +64,7 @@ export const Layout = ({ children }: LayoutProps) => {
   };
 
   const renderAdminUserSelector = () => {
-    if (currentRole !== "admin" || pathname === "/reporting" || pathname === "/objectifs") return null;
+    if (currentRole !== "admin" || pathname === "/reporting") return null;
 
     return (
       <div className="flex items-center gap-2 lg:mr-4 lg:border-r lg:pr-4">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Building2, CheckCircle2, History, Plus, Save, Trash2, Unlink } from "lucide-react";
+import { Building2, History, Plus, Save, Trash2, Unlink } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -69,7 +69,7 @@ export function ClientPerformanceManager({ periodCode, mode, onSaved }: { period
   const isAdmin = currentRole === "admin";
   const activeUserId = isAdmin ? portfolioCommercialId(selectedUserId) : currentUserId;
   const activeUserLabel = users.find((user) => user.id === activeUserId)?.label ?? "ce commercial";
-  const canEditForecasts = isAdmin || activeUserId === currentUserId;
+  const canEditForecasts = currentRole === "commercial" && activeUserId === currentUserId;
 
   useEffect(() => {
     setSelectedProspectId("");
@@ -88,7 +88,7 @@ export function ClientPerformanceManager({ periodCode, mode, onSaved }: { period
       db.from("establishments").select("id, nom, statut, agency_client_id, client_triggered_at").eq("actif", true).eq("statut", "client").eq("commercial_id", activeUserId).order("nom"),
       isForecast ? db.from("previsions_clients").select("id, etablissement_id, chiffre_affaires_previsionnel, marge_previsionnelle, chiffre_affaires_estime_planning, marge_estimee_planning, planning_synced_at").eq("user_id", activeUserId).eq("period_code", periodCode) : { data: [], error: null },
       db.from("performances_clients").select("id, etablissement_id, chiffre_affaires, marge, marge_apres_cet, heures_facturees, source, statut_cloture").eq("user_id", activeUserId).eq("period_code", periodCode),
-      isForecast ? db.from("establishments").select("id, nom, statut, agency_client_id, client_triggered_at").eq("actif", true).eq("statut", "prospect").eq("commercial_id", activeUserId).order("nom") : { data: [], error: null },
+      isForecast && canEditForecasts ? db.from("establishments").select("id, nom, statut, agency_client_id, client_triggered_at").eq("actif", true).eq("statut", "prospect").eq("commercial_id", activeUserId).order("nom") : { data: [], error: null },
     ]);
     if (sequence !== loadSequence.current) return;
     if (triggeredResult.error || forecastResult.error || actualResult.error || prospectResult.error) {
@@ -135,7 +135,7 @@ export function ClientPerformanceManager({ periodCode, mode, onSaved }: { period
         forecastCa,
         forecastMargin,
         forecastRate: marginRate(forecastMargin, forecastCa),
-        planningEstimateCa: forecast?.planning_synced_at || Number(forecast?.chiffre_affaires_estime_planning ?? 0) !== 0 ? Number(forecast?.chiffre_affaires_estime_planning ?? 0) : null,
+        planningEstimateCa: forecast?.planning_synced_at ? Number(forecast?.chiffre_affaires_estime_planning ?? 0) : null,
         planningEstimateMargin: forecast?.marge_estimee_planning == null ? null : Number(forecast.marge_estimee_planning),
         actualCa: Number(actual?.chiffre_affaires ?? 0),
         actualMargin: Number(actual?.marge ?? 0),
@@ -148,7 +148,7 @@ export function ClientPerformanceManager({ periodCode, mode, onSaved }: { period
     const visibleIds = new Set(establishments.map((item) => item.id));
     setProspects(portfolioProspects.filter((item) => !visibleIds.has(item.id)));
     setLoading(false);
-  }, [activeUserId, isForecast, periodCode]);
+  }, [activeUserId, canEditForecasts, isForecast, periodCode]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -164,14 +164,11 @@ export function ClientPerformanceManager({ periodCode, mode, onSaved }: { period
   };
 
   const missingAgencyLinks = allRows.filter((row) => row.statut === "client" && !row.agencyClientId).length;
-  const monthConfirmed = allRows.some((row) => row.actualRecordId) && allRows.filter((row) => row.actualRecordId).every((row) => row.confirmed);
   const normalizedProspectSearch = prospectSearch.trim().toLocaleLowerCase("fr");
   const visibleProspects = normalizedProspectSearch ? prospects.filter((prospect) => prospect.nom.toLocaleLowerCase("fr").includes(normalizedProspectSearch)) : prospects;
 
   const updateForecastCa = (id: string, value: number) => setRows((current) => current.map((row) => row.id === id ? { ...row, forecastCa: Math.max(0, value), forecastMargin: Math.max(0, value) * row.forecastRate / 100 } : row));
   const updateForecastRate = (id: string, value: number) => setRows((current) => current.map((row) => row.id === id ? { ...row, forecastRate: Math.max(0, value), forecastMargin: row.forecastCa * Math.max(0, value) / 100 } : row));
-  const updateActualCa = (id: string, value: number) => setRows((current) => current.map((row) => row.id === id ? { ...row, actualCa: Math.max(0, value) } : row));
-  const updateActualMargin = (id: string, value: number) => setRows((current) => current.map((row) => row.id === id ? { ...row, actualMargin: value } : row));
 
   const addProspect = () => {
     const prospect = prospects.find((item) => item.id === selectedProspectId);
@@ -195,24 +192,19 @@ export function ClientPerformanceManager({ periodCode, mode, onSaved }: { period
     onSaved();
   };
 
-  const saveMonth = async (confirm = false) => {
-    if (!activeUserId) return;
+  const saveMonth = async () => {
+    if (!activeUserId || !canEditForecasts || !isForecast) return;
+    const forecastRows = allRows.filter((row) => row.forecastRecordId || row.forecastCa !== 0 || row.forecastMargin !== 0 || row.statut === "prospect");
+    if (!forecastRows.length) return;
     setSaving(true);
-    const operations: PromiseLike<{ error: { message: string } | null }>[] = [];
-    if (isForecast && canEditForecasts) {
-      const forecastRows = allRows.filter((row) => row.forecastRecordId || row.forecastCa !== 0 || row.forecastMargin !== 0 || row.statut === "prospect");
-      if (forecastRows.length > 0) operations.push(db.from("previsions_clients").upsert(forecastRows.map((row) => ({ user_id: activeUserId, etablissement_id: row.id, period_code: periodCode, chiffre_affaires_previsionnel: row.forecastCa, marge_previsionnelle: row.forecastMargin })), { onConflict: "user_id,etablissement_id,period_code" }));
-    }
-    if (!isForecast && isAdmin) {
-      const actualRows = allRows.filter((row) => row.actualSource !== "agence" && (!row.agencyClientId || row.actualSource === "manuel") && (row.actualRecordId || row.actualCa !== 0 || row.actualMargin !== 0));
-      if (actualRows.length > 0) operations.push(db.from("performances_clients").upsert(actualRows.map((row) => ({ user_id: activeUserId, etablissement_id: row.id, period_code: periodCode, chiffre_affaires: row.actualCa, marge: row.actualMargin, agency_client_id: row.agencyClientId, source: "manuel", statut_cloture: confirm ? "confirme" : (row.confirmed ? "confirme" : "brouillon"), cloture_at: confirm ? new Date().toISOString() : null, cloture_by: confirm ? currentUserId : null })), { onConflict: "user_id,etablissement_id,period_code" }));
-    }
-    const results = await Promise.all(operations);
+    const { error } = await db.from("previsions_clients").upsert(forecastRows.map((row) => ({
+      user_id: activeUserId, etablissement_id: row.id, period_code: periodCode,
+      chiffre_affaires_previsionnel: row.forecastCa, marge_previsionnelle: row.forecastMargin,
+    })), { onConflict: "user_id,etablissement_id,period_code" });
     setSaving(false);
-    const error = results.find((result) => result.error)?.error;
     if (error) toast.error(error.message);
     else {
-      toast.success(confirm ? "Résultats validés et mois clôturé." : "Données du mois enregistrées.");
+      toast.success("Prévisions enregistrées.");
       await load();
       if (history) void loadHistory();
       onSaved();
@@ -256,24 +248,22 @@ export function ClientPerformanceManager({ periodCode, mode, onSaved }: { period
             </tr></thead>
             <tbody className="divide-y">
               {rows.map((row) => {
-                const actualReadOnly = row.actualSource === "agence" || (!!row.agencyClientId && row.actualSource !== "manuel") || row.confirmed;
-                const actualEditable = isAdmin && !actualReadOnly;
                 return <tr key={row.id} className="hover:bg-slate-50">
                   <th scope="row" className="px-3 py-3 font-medium">
                     {row.nom}
                     {row.actualSource === "agence" && !isForecast && <span className="block text-xs font-normal text-slate-600">Import agence</span>}
                   </th>
                   {isForecast ? <>
-                    <td className="px-3 py-2"><FrenchDecimalInput aria-label={`Prévision CA ${row.nom}`} min={0} decimals={2} value={row.forecastCa} onValueChange={(value) => updateForecastCa(row.id, value)} disabled={!canEditForecasts || row.confirmed} className="h-9 w-28" /></td>
-                    <td className="px-3 py-2"><FrenchDecimalInput aria-label={`Taux de marge prévu ${row.nom}`} min={0} decimals={2} value={row.forecastRate} onValueChange={(value) => updateForecastRate(row.id, value)} disabled={!canEditForecasts || row.confirmed} className="h-9 w-24" /></td>
-                    <td className="px-3 py-2 text-right tabular-nums">{currency(row.forecastMargin)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{currency(row.planningEstimateCa)}</td>
+                    <td className="px-3 py-2">{isAdmin ? currency(row.forecastRecordId ? row.forecastCa : null) : <FrenchDecimalInput aria-label={`Prévision CA ${row.nom}`} min={0} decimals={2} value={row.forecastCa} onValueChange={(value) => updateForecastCa(row.id, value)} disabled={!canEditForecasts || row.confirmed} className="h-9 w-28" />}</td>
+                    <td className="px-3 py-2">{isAdmin ? (row.forecastRecordId ? `${row.forecastRate.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %` : "—") : <FrenchDecimalInput aria-label={`Taux de marge prévu ${row.nom}`} min={0} decimals={2} value={row.forecastRate} onValueChange={(value) => updateForecastRate(row.id, value)} disabled={!canEditForecasts || row.confirmed} className="h-9 w-24" />}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{currency(isAdmin && !row.forecastRecordId ? null : row.forecastMargin)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{row.planningEstimateCa === null ? "Pas de planning" : currency(row.planningEstimateCa)}</td>
                     <td className="px-3 py-2">{row.statut === "prospect" && canEditForecasts && row.planningEstimateCa === null &&
                       <Button variant="ghost" size="icon" aria-label={`Retirer ${row.nom} du prévisionnel`} onClick={() => void removeProspect(row)}><Trash2 className="h-4 w-4" /></Button>}
                     </td>
                   </> : <>
-                    <td className="px-3 py-2 tabular-nums">{actualEditable ? <FrenchDecimalInput aria-label={`CA réel ${row.nom}`} min={0} decimals={2} value={row.actualCa} onValueChange={(value) => updateActualCa(row.id, value)} className="h-9 w-28" /> : currency(row.actualRecordId ? row.actualCa : null)}</td>
-                    <td className="px-3 py-2 tabular-nums">{actualEditable ? <FrenchDecimalInput aria-label={`Marge avant CET ${row.nom}`} decimals={2} allowNegative value={row.actualMargin} onValueChange={(value) => updateActualMargin(row.id, value)} className="h-9 w-28" /> : currency(row.actualRecordId ? row.actualMargin : null)}</td>
+                    <td className="px-3 py-2 tabular-nums">{currency(row.actualRecordId ? row.actualCa : null)}</td>
+                    <td className="px-3 py-2 tabular-nums">{currency(row.actualRecordId ? row.actualMargin : null)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{currency(row.actualMarginAfterCet)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{row.hoursBilled === null ? "—" : row.hoursBilled.toLocaleString("fr-FR")}</td>
                     <td className={`px-3 py-2 ${row.confirmed ? "text-emerald-800" : "text-slate-600"}`}>{row.confirmed ? "Confirmé" : row.actualRecordId ? "À valider" : "Aucun réel"}</td>
@@ -285,10 +275,9 @@ export function ClientPerformanceManager({ periodCode, mode, onSaved }: { period
           {!loading && rows.length === 0 && <p className="p-6 text-center text-sm text-slate-600">Aucun établissement pour cette sélection.</p>}
         </div>
 
-        {!isForecast && isAdmin && <p className="text-sm text-slate-600">Les réels liés à l’app agence sont en lecture seule. La saisie CRM reste disponible pour les fiches non rapprochées et les anciennes lignes manuelles.</p>}
-        {(isForecast || isAdmin) && <div className="flex flex-wrap justify-end gap-3">
-          <Button variant="outline" onClick={() => void saveMonth(false)} disabled={loading || saving || allRows.length === 0}><Save className="mr-2 h-4 w-4" />{isForecast ? "Enregistrer les prévisions" : "Enregistrer le brouillon"}</Button>
-          {!isForecast && <Button onClick={() => void saveMonth(true)} disabled={loading || saving || !allRows.some((row) => row.actualRecordId || row.actualCa !== 0 || row.actualMargin !== 0) || monthConfirmed}><CheckCircle2 className="mr-2 h-4 w-4" />{monthConfirmed ? "Résultats validés" : "Valider les résultats du mois"}</Button>}
+        {!isForecast && isAdmin && <p className="text-sm text-slate-600">Les réels liés à l’app agence sont en lecture seule.</p>}
+        {isForecast && canEditForecasts && <div className="flex justify-end">
+          <Button variant="outline" onClick={() => void saveMonth()} disabled={loading || saving || allRows.length === 0}><Save className="mr-2 h-4 w-4" />Enregistrer les prévisions</Button>
         </div>}
 
         <details className="rounded-lg border bg-slate-50 p-4" onToggle={(event) => { if (event.currentTarget.open && history === null && historyState === "idle") void loadHistory(); }}><summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-slate-800"><History className="h-4 w-4 text-[#840404]" />Historique des modifications du mois</summary>{historyState === "loading" && <p className="py-3 text-sm" role="status">Chargement de l’historique…</p>}{historyState === "error" && <div className="mt-3 flex items-center gap-3"><p role="alert" className="text-sm">Historique temporairement indisponible.</p><Button variant="outline" onClick={() => void loadHistory()}>Réessayer</Button></div>}{history && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[680px] text-sm"><thead className="text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="pb-2">Date</th><th className="pb-2">Élément</th><th className="pb-2">Action</th><th className="pb-2">Auteur</th><th className="pb-2">Source</th></tr></thead><tbody className="divide-y">{history.map((item) => { const changer = Array.isArray(item.changer) ? item.changer[0] : item.changer; return <tr key={item.id}><td className="py-2 tabular-nums">{new Date(item.changed_at).toLocaleString("fr-FR")}</td><td className="py-2">{recordLabel[item.record_type] ?? item.record_type}</td><td className="py-2">{item.operation === "INSERT" ? "Création" : item.operation === "DELETE" ? "Suppression" : "Modification"}</td><td className="py-2">{changer ? `${changer.prenom ?? ""} ${changer.nom ?? ""}`.trim() : "Système"}</td><td className="py-2">{item.change_source === "api_agence" ? "App agence" : "CRM"}</td></tr>; })}</tbody></table>{history.length === 0 && <p className="py-4 text-sm text-slate-500">Aucune modification enregistrée pour ce mois.</p>}</div>}</details>

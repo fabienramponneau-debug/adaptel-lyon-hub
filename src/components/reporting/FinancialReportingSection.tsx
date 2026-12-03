@@ -1,19 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
-import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useUserView } from "@/contexts/UserViewContext";
-import { portfolioCommercialId } from "@/lib/portfolio";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { portfolioCommercialId, readPortfolioPages } from "@/lib/portfolio";
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { estimateCommission, planningLabel, type CommissionEstimateInput } from "@/lib/reporting-finance";
 
-export type FinancialTab = "summary" | "forecast" | "actual" | "commissions";
+export type FinancialTab = "summary" | "forecast" | "actual" | "activity" | "commissions";
 
 interface MonthSummary { objectiveRows: number; forecastRows: number; planningRows: number; hoursRows: number; comparisonRows: number; commissionRows: number; previousRows: number; month: number; objectiveCa: number; objectiveMargin: number; forecastCa: number; forecastMargin: number; planningEstimateCa: number; planningEstimateMargin: number; actualCa: number; actualMargin: number; marginBeforeCet: number; marginAfterCet: number; afterCetRows: number; hoursBilled: number; previousYearCa: number; prime: number; clients: Set<string>; marginReferences: Set<string>; confirmed: boolean; actualRows: number; confirmedRows: number }
 interface ErpMonth { periodCode: string; revenue: number; marginBeforeCet: number; marginAfterCet: number; hoursBilled: number; erpRows: number }
-interface FinanceDetails { commissions: { period_code: string; commission: number }[]; erpMonths: ErpMonth[] }
-const MONTHS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+const ACTIONS = { visite: "Visites", phoning: "Phoning", mailing: "Mailing", rdv: "Rendez-vous" } as const;
+type ActionKind = keyof typeof ACTIONS;
+interface ActivityItem { period_code: string; action_type: ActionKind; done: number; target: number | null }
+interface FinanceDetails {
+  commissions: { period_code: string; commission: number }[];
+  erpMonths: ErpMonth[];
+  activity?: ActivityItem[];
+  estimatePeriod?: string;
+  commissionEstimateInputs?: CommissionEstimateInput[];
+}
+const SERIES = { objective: "#263449", planning: "#b45309", actual: "#047857" };
+export const MONTHS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 const currency = (value: number) => value.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 const emptyRows = (): MonthSummary[] => MONTHS.map((_, index) => ({ objectiveRows: 0, forecastRows: 0, planningRows: 0, hoursRows: 0, comparisonRows: 0, commissionRows: 0, previousRows: 0, month: index + 1, objectiveCa: 0, objectiveMargin: 0, forecastCa: 0, forecastMargin: 0, planningEstimateCa: 0, planningEstimateMargin: 0, actualCa: 0, actualMargin: 0, marginBeforeCet: 0, marginAfterCet: 0, afterCetRows: 0, hoursBilled: 0, previousYearCa: 0, prime: 0, clients: new Set<string>(), marginReferences: new Set<string>(), confirmed: false, actualRows: 0, confirmedRows: 0 }));
 
@@ -21,11 +30,12 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
   const { currentRole, currentUserId, selectedUserId, selectedUserLabel } = useUserView();
   const [rows, setRows] = useState<MonthSummary[]>(emptyRows);
   const [erpMonths, setErpMonths] = useState<ErpMonth[]>([]);
-  const [syncSummary, setSyncSummary] = useState<string | null>(null);
+  const [activity, setActivity] = useState<ActivityItem[]>([]);
+  const [estimatePeriod, setEstimatePeriod] = useState("");
+  const [estimateInputs, setEstimateInputs] = useState<CommissionEstimateInput[]>([]);
+  const [chartMode, setChartMode] = useState<"month" | "total">("month");
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
-  const [refresh, setRefresh] = useState(0);
   const sequence = useRef(0);
-  const [syncing, setSyncing] = useState(false);
   const isAdmin = currentRole === "admin";
   const activeUserId = isAdmin ? portfolioCommercialId(selectedUserId) : currentUserId;
   const showErp = isAdmin && selectedUserId === "tous";
@@ -47,19 +57,27 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
     const finance = supabase.rpc("crm_reporting_finance_v1", { p_year: year, p_user_id: activeUserId });
     let previousActuals = supabase.from("performances_clients").select("period_code, chiffre_affaires, statut_cloture").gte("period_code", previousStart).lte("period_code", previousEnd);
     if (activeUserId) { targets = targets.eq("user_id", activeUserId); forecasts = forecasts.eq("user_id", activeUserId); actuals = actuals.eq("user_id", activeUserId); previousActuals = previousActuals.eq("user_id", activeUserId); }
-    const [targetResult, forecastResult, actualResult, financeResult, previousActualResult] = await Promise.all([targets, forecasts, actuals, finance, previousActuals]);
-    if (request !== sequence.current) return;
-    if ([targetResult, forecastResult, actualResult, financeResult, previousActualResult].some((result) => result.error)) {
-      setLoadState("error");
-      return;
-    }
+    try {
+      const [targetRows, forecastRows, actualRows, financeResult, previousRows] = await Promise.all([
+        readPortfolioPages((from, to) => targets.order("id").range(from, to)),
+        readPortfolioPages((from, to) => forecasts.order("id").range(from, to)),
+        readPortfolioPages((from, to) => actuals.order("id").range(from, to)),
+        finance,
+        readPortfolioPages((from, to) => previousActuals.order("id").range(from, to)),
+      ]);
+      if (request !== sequence.current) return;
+      if (financeResult.error || !financeResult.data) throw financeResult.error;
+
     const financeDetails = financeResult.data as unknown as FinanceDetails;
     setErpMonths(financeDetails.erpMonths);
+    setActivity(financeDetails.activity ?? []);
+    setEstimatePeriod(financeDetails.estimatePeriod ?? "");
+    setEstimateInputs(financeDetails.commissionEstimateInputs ?? []);
     const next = emptyRows();
     const marginReferenceByUserPeriod = new Map<string, string>();
-    for (const item of targetResult.data ?? []) { const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { const reference = item.reference_marge ?? "avant_cet"; row.objectiveRows++; row.objectiveCa += Number(item.objectif_ca); row.objectiveMargin += Number(item.objectif_marge); row.marginReferences.add(reference); marginReferenceByUserPeriod.set(`${item.user_id}|${item.period_code}`, reference); } }
-    for (const item of forecastResult.data ?? []) { const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { row.forecastRows++; row.forecastCa += Number(item.chiffre_affaires_previsionnel); row.forecastMargin += Number(item.marge_previsionnelle); if (item.planning_synced_at || Number(item.chiffre_affaires_estime_planning) !== 0) row.planningRows++; row.planningEstimateCa += Number(item.chiffre_affaires_estime_planning); row.planningEstimateMargin += Number(item.marge_estimee_planning); } }
-    for (const item of actualResult.data ?? []) {
+    for (const item of targetRows) { const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { const reference = item.reference_marge ?? "avant_cet"; row.objectiveRows++; row.objectiveCa += Number(item.objectif_ca); row.objectiveMargin += Number(item.objectif_marge); row.marginReferences.add(reference); marginReferenceByUserPeriod.set(`${item.user_id}|${item.period_code}`, reference); } }
+    for (const item of forecastRows) { const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { row.forecastRows++; row.forecastCa += Number(item.chiffre_affaires_previsionnel); row.forecastMargin += Number(item.marge_previsionnelle); if (item.planning_synced_at) { row.planningRows++; row.planningEstimateCa += Number(item.chiffre_affaires_estime_planning); row.planningEstimateMargin += Number(item.marge_estimee_planning); } } }
+    for (const item of actualRows) {
       const row = next[Number(item.period_code.slice(5, 7)) - 1];
       if (!row) continue;
       row.actualRows++;
@@ -80,33 +98,16 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
       row.clients.add(item.etablissement_id);
     }
     for (const item of financeDetails.commissions) { const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { row.commissionRows++; row.prime += Number(item.commission ?? 0); } }
-    for (const item of previousActualResult.data ?? []) { if (item.statut_cloture !== "confirme") continue; const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { row.previousRows++; row.previousYearCa += Number(item.chiffre_affaires); } }
+    for (const item of previousRows) { if (item.statut_cloture !== "confirme") continue; const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { row.previousRows++; row.previousYearCa += Number(item.chiffre_affaires); } }
     for (const row of next) row.confirmed = row.actualRows > 0 && row.actualRows === row.confirmedRows;
     setRows(next);
     setLoadState("ready");
+    } catch {
+      if (request === sequence.current) setLoadState("error");
+    }
   }, [activeUserId, showErp, validYear, year]);
 
-  useEffect(() => { void load(); }, [load, refresh, revision]);
-
-  const syncAgencyActuals = async () => {
-    setSyncing(true);
-    setSyncSummary(null);
-    const { data, error } = await supabase.functions.invoke("sync-agency-actuals", {
-      body: { fromPeriod: `${year}-${month || "01"}`, toPeriod: `${year}-${month || "12"}` },
-    });
-    setSyncing(false);
-    if (error || data?.error) {
-      toast.error(data?.error ?? error?.message ?? "La synchronisation avec l’app agence a échoué.");
-      return;
-    }
-    const scope = data.erpCoverage;
-    const coverage = scope
-      ? `${scope.erpRows} lignes ERP, dont ${scope.withoutLink} sans lien CRM, ${scope.unrecognizedErp} non rattachées côté agence et ${scope.notTransmitted} reliées non transmises.`
-      : "Couverture ERP globale indisponible : les lignes sans lien ne sont pas dénombrées.";
-    setSyncSummary(`${data.receivedActuals ?? 0} lignes reçues : ${data.insertedActuals ?? 0} créées, ${data.updatedActuals ?? 0} mises à jour, ${data.unchangedActuals ?? 0} inchangées, ${data.skippedWithoutCommercial ?? 0} sans commercial, ${data.skippedManual ?? 0} saisies manuelles préservées. ${coverage}`);
-    // Le filtre peut avoir changé pendant la synchronisation.
-    setRefresh((value) => value + 1);
-  };
+  useEffect(() => { void load(); }, [load, revision]);
 
   const visible = month ? rows.filter((row) => row.month === Number(month)) : rows;
   const erp = month ? erpMonths.filter((item) => item.periodCode === `${year}-${month}`) : erpMonths;
@@ -120,6 +121,32 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
   const progress = confirmed > 0 && target > 0 ? Math.round(actual / target * 100) : null;
   const previous = sum("previousYearCa");
   const scope = showErp ? "Résultats attribués · Tous les commerciaux" : `Résultats individuels · ${selectedUserLabel}`;
+  const plan = (value: number, rowsWithPlanning: number) => planningLabel(rowsWithPlanning ? value : null, currency);
+  const scopePeriod = month ? `${year}-${month}` : "";
+  const periodStatus = (row: MonthSummary) => {
+    const period = `${year}-${String(row.month).padStart(2, "0")}`;
+    if (row.confirmed) return "Clôturé";
+    if (period === estimatePeriod) return "Mois en cours";
+    if (estimatePeriod && period > estimatePeriod) return "À venir";
+    return row.actualRows ? "Clôture partielle" : "Non clôturé";
+  };
+  const showEstimate = estimatePeriod.startsWith(`${year}-`) && (!scopePeriod || scopePeriod === estimatePeriod);
+  const estimated = estimateInputs.map((input) => ({ ...input, amount: estimateCommission(input) }));
+  const estimable = estimated.filter((input) => input.amount !== null);
+  let cumulativeObjective = 0;
+  let cumulativePlanning = 0;
+  let cumulativeActual = 0;
+  const chartData = visible.map((row) => {
+    cumulativeObjective += row.objectiveCa;
+    cumulativePlanning += row.planningEstimateCa;
+    cumulativeActual += row.actualCa;
+    return {
+      month: MONTHS[row.month - 1].slice(0, 3),
+      objectif: row.objectiveRows ? (chartMode === "total" ? cumulativeObjective : row.objectiveCa) : null,
+      planning: row.planningRows ? (chartMode === "total" ? cumulativePlanning : row.planningEstimateCa) : null,
+      reel: row.confirmedRows ? (chartMode === "total" ? cumulativeActual : row.actualCa) : null,
+    };
+  });
   const erpTotal = erp.reduce((total, m) => ({
     revenue: total.revenue + m.revenue, before: total.before + m.marginBeforeCet,
     after: total.after + m.marginAfterCet, hours: total.hours + m.hoursBilled,
@@ -135,13 +162,10 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
 
   return (
     <section className="space-y-5">
-      {tab !== "commissions" && <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-semibold text-slate-900">{scope}</h2>
-        {isAdmin && (tab === "summary" || tab === "actual") && <Button variant="outline" onClick={() => void syncAgencyActuals()} disabled={syncing}>
-          <RefreshCw className="mr-2 h-4 w-4" />{syncing ? "Synchronisation…" : "Synchroniser les réels agence"}
-        </Button>}
+      {tab !== "commissions" && <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate-700">{scope}</h2>
+        {month && visible[0] && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{periodStatus(visible[0])}</span>}
       </div>}
-      {syncSummary && (tab === "summary" || tab === "actual") && <p role="status" className="rounded-xl border bg-white p-3 text-sm">{syncSummary}</p>}
       {tab === "summary" && <>
         {showErp && <Card><CardContent className="p-5">
           <h2 className="text-lg font-semibold">Global ERP agence</h2>
@@ -155,23 +179,44 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
         <Card><CardContent className="space-y-4 p-5">
           <h2 className="text-lg font-semibold">Chiffre d’affaires et objectifs</h2>
           <FinanceMetrics items={[
-            ["Objectif direction", money(target, sum("objectiveRows"))],
+            ["Objectif de CA", money(target, sum("objectiveRows"))],
+            ["CA planning", plan(sum("planningEstimateCa"), sum("planningRows"))],
             ["Réalisé confirmé", money(actual, confirmed)],
             ["Progression", progress === null ? "—" : `${progress} %`],
             ["Écart à l’objectif", progress === null ? "—" : currency(actual - target)],
+            ["Marge réelle avant CET", money(beforeCet, confirmed)],
+            ["Taux de marge", actual > 0 ? percent(beforeCet / actual) : "—"],
             ["Écart à N−1", confirmed && sum("previousRows") ? currency(actual - previous) : "—"],
           ]} />
-          {!month && visible.some((row) => row.objectiveRows || row.confirmedRows || row.previousRows) && <div className="h-64 w-full" aria-label="Comparatif mensuel du chiffre d’affaires">
-            <ResponsiveContainer width="100%" height="100%"><BarChart data={visible.map((row) => ({
-              month: MONTHS[row.month - 1].slice(0, 3), objectif: row.objectiveRows ? row.objectiveCa : null,
-              reel: row.confirmedRows ? row.actualCa : null, precedent: row.previousRows ? row.previousYearCa : null,
-            }))}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" /><YAxis tickFormatter={(value) => `${Math.round(Number(value) / 1000)} k€`} /><Tooltip formatter={(value) => currency(Number(value))} /><Legend /><Bar dataKey="objectif" name="Objectif" fill="#840404" /><Bar dataKey="reel" name="Réalisé validé" fill="#047857" /><Bar dataKey="precedent" name="CA N−1" fill="#64748b" /></BarChart></ResponsiveContainer>
-          </div>}
+          {!month && chartData.some((row) => row.objectif !== null || row.planning !== null || row.reel !== null) && <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Comparatif du chiffre d’affaires</h3>
+              <div className="flex gap-1 rounded-lg bg-slate-100 p-1" aria-label="Mode du graphique">
+                <Button size="sm" variant={chartMode === "month" ? "default" : "ghost"} aria-pressed={chartMode === "month"} onClick={() => setChartMode("month")}>Par mois</Button>
+                <Button size="sm" variant={chartMode === "total" ? "default" : "ghost"} aria-pressed={chartMode === "total"} onClick={() => setChartMode("total")}>Cumul annuel</Button>
+              </div>
+            </div>
+            <div className="h-64 min-w-0" aria-label="Comparatif du chiffre d’affaires">
+              <ResponsiveContainer width="100%" height="100%">{chartMode === "total" ? <LineChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" /><YAxis tickFormatter={axisCurrency} />
+                <Tooltip formatter={(value) => currency(Number(value))} /><Legend />
+                <Line dataKey="objectif" name="Objectif" stroke={SERIES.objective} strokeWidth={2} connectNulls />
+                <Line dataKey="planning" name="Planning" stroke={SERIES.planning} strokeWidth={2} connectNulls />
+                <Line dataKey="reel" name="Réalisé confirmé" stroke={SERIES.actual} strokeWidth={2} connectNulls />
+              </LineChart> : <BarChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" /><YAxis tickFormatter={axisCurrency} />
+                <Tooltip formatter={(value) => currency(Number(value))} /><Legend />
+                <Bar dataKey="objectif" name="Objectif" fill={SERIES.objective} />
+                <Bar dataKey="planning" name="Planning" fill={SERIES.planning} />
+                <Bar dataKey="reel" name="Réalisé confirmé" fill={SERIES.actual} />
+              </BarChart>}</ResponsiveContainer>
+            </div>
+          </>}
         </CardContent></Card>
       </>}
       {tab === "forecast" && <FinanceTable title="Objectifs et prévisionnel" headings={["Période", "Objectif CA", "Objectif marge", "CA prévisionnel", "Marge prévisionnelle", "CA planning agence"]}
         rows={visible.map((row) => [MONTHS[row.month - 1], money(row.objectiveCa, row.objectiveRows), money(row.objectiveMargin, row.objectiveRows),
-          money(row.forecastCa, row.forecastRows), money(row.forecastMargin, row.forecastRows), money(row.planningEstimateCa, row.planningRows)])}
+          money(row.forecastCa, row.forecastRows), money(row.forecastMargin, row.forecastRows), plan(row.planningEstimateCa, row.planningRows)])}
         description="Le prévisionnel commercial est saisi dans le CRM. Le planning agence transmet une estimation de CA HT." />}
       {tab === "actual" && <>
         <FinanceMetrics items={[
@@ -179,20 +224,27 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
           ["Marge après CET", money(sum("marginAfterCet"), afterCetComplete)], ["Taux avant CET", actual > 0 ? `${(beforeCet / actual * 100).toFixed(1)} %` : "—"],
           ["Heures facturées", sum("hoursRows") ? hours(sum("hoursBilled")) : "—"],
         ]} />
-        {(!month || !confirmed) && <FinanceTable title="Réels confirmés" headings={["Période", "CA HT", "Marge avant CET", "Marge après CET", "Heures", "Clients"]}
-          rows={visible.map((row) => [MONTHS[row.month - 1], money(row.actualCa, row.confirmedRows), money(row.marginBeforeCet, row.confirmedRows),
+        {(!month || !confirmed) && <FinanceTable title="Réels confirmés" headings={["Période", "Statut", "CA HT", "Marge avant CET", "Marge après CET", "Heures", "Clients"]}
+          rows={visible.map((row) => [MONTHS[row.month - 1], periodStatus(row), money(row.actualCa, row.confirmedRows), money(row.marginBeforeCet, row.confirmedRows),
             money(row.marginAfterCet, row.afterCetRows > 0 && row.afterCetRows === row.confirmedRows),
             row.hoursRows ? hours(row.hoursBilled) : "—", row.confirmedRows ? String(row.clients.size) : "—"])} />}
         {sum("objectiveRows") > 0 && <p className="text-sm text-slate-600">Écart à l’objectif de marge selon la référence définie par la direction. <strong>{comparedMarginComplete ? currency(sum("actualMargin") - sum("objectiveMargin")) : "—"}</strong></p>}
       </>}
+      {tab === "activity" && <ActivityOverview activity={activity} year={year} month={month} />}
       {tab === "commissions" && <>
         <Card><CardContent className="space-y-4 p-5">
           <div>
             <h2 className="text-lg font-semibold">{showErp ? "Primes des commerciaux" : isAdmin ? `Primes · ${selectedUserLabel}` : "Mes primes"}</h2>
             <p className="mt-1 text-sm text-slate-600">Les primes confirmées sont figées sur la marge avant CET et rattachées à leur bénéficiaire.</p>
           </div>
-          <FinanceMetrics items={[["Confirmé", money(sum("prime"), sum("commissionRows"))], ["Estimation", "Non disponible"]]} />
+          <FinanceMetrics items={[["Primes confirmées", money(sum("prime"), sum("commissionRows"))],
+            ...(showEstimate ? [["Estimation indicative", estimable.length ? currency(estimable.reduce((total, item) => total + (item.amount ?? 0), 0)) : "Non estimable"]] as [string, string][] : [])]} />
+          {showEstimate && <p className="text-sm text-slate-600">Mois en cours. Le montant dépend du CA planning, de la dernière marge confirmée et du barème applicable.</p>}
         </CardContent></Card>
+        {showEstimate && estimated.length > 0 && <FinanceTable title="Estimation indicative par client"
+          headings={["Client", "Dernier mois confirmé", "CA planning", "Estimation indicative"]}
+          rows={estimated.map((item) => [item.clientName, item.lastConfirmedPeriod ?? "—", planningLabel(item.planningRevenue, currency),
+            item.amount === null ? "Non estimable" : currency(item.amount)])} />}
         {!month && sum("commissionRows") > 0 && <FinanceTable title="Primes confirmées par mois" headings={["Période", "Montant"]}
           rows={visible.filter((row) => row.commissionRows).map((row) => [MONTHS[row.month - 1], currency(row.prime)])} />}
       </>}
@@ -201,30 +253,70 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
 }
 
 type NumericField<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
+const axisCurrency = (value: number) => `${Math.round(value / 1000)} k€`;
+const percent = (value: number) => value.toLocaleString("fr-FR", { style: "percent", maximumFractionDigits: 1 });
 const money = (value: number, available: number | boolean) => available ? currency(value) : "—";
 const hours = (value: number) => `${value.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} h`;
 
 function FinanceMetrics({ items }: { items: [string, string][] }) {
-  return <dl className="grid gap-x-5 gap-y-4 rounded-lg bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-5">
-    {items.map(([label, value]) => <div key={label} className="min-w-0">
-      <dt className="text-sm text-slate-600">{label}</dt>
+  return <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-2.5">
+    {items.map(([label, value]) => <div key={label} className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-3">
+      <dt className="text-xs font-medium text-slate-600">{label}</dt>
       <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-950">{value}</dd>
     </div>)}
   </dl>;
 }
 
 function FinanceTable({ title, headings, rows, description }: { title: string; headings: string[]; rows: string[][]; description?: string }) {
-  return <Card><CardContent className="p-5">
-    <h2 className="text-lg font-semibold">{title}</h2>
-    {description && <p className="mt-1 text-sm text-slate-600">{description}</p>}
-    <div className="mt-4 overflow-x-auto">
+  return <Card className="overflow-hidden">
+    <div className="bg-slate-800 px-4 py-3 text-white">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      {description && <p className="mt-1 text-xs text-slate-200">{description}</p>}
+    </div>
+    <CardContent className="p-0">
+    <div className="overflow-x-auto">
       <table className="w-full min-w-max text-sm">
         <thead className="bg-slate-50 text-slate-700"><tr>{headings.map((label, index) => <th key={label} scope="col" className={index === 0 ? "px-3 py-2 text-left" : "px-3 py-2 text-right"}>{label}</th>)}</tr></thead>
-        <tbody className="divide-y">{rows.map(([label, ...cells]) => <tr key={label}>
+        <tbody className="divide-y">{rows.map(([label, ...cells], index) => <tr key={`${label}-${index}`} className="even:bg-slate-50">
           <th scope="row" className="px-3 py-2 text-left font-medium">{label}</th>
           {cells.map((value, index) => <td className="px-3 py-2 text-right tabular-nums" key={headings[index + 1]}>{value}</td>)}
         </tr>)}</tbody>
       </table>
     </div>
   </CardContent></Card>;
+}
+
+function ActivityOverview({ activity, year, month }: { activity: ActivityItem[]; year: number; month: string }) {
+  const kinds = Object.keys(ACTIONS) as ActionKind[];
+  const byMonth = new Map(activity.map((item) => [`${item.period_code}|${item.action_type}`, item]));
+  const periods = MONTHS.map((label, index) => ({ label, month: String(index + 1).padStart(2, "0") }))
+    .filter((period) => !month || period.month === month);
+  const items = (period: string) => kinds.map((kind) => byMonth.get(`${year}-${period}|${kind}`));
+  const totals = kinds.map((kind) => {
+    const values = periods.map((period) => byMonth.get(`${year}-${period.month}|${kind}`));
+    const done = values.reduce((total, value) => total + (value?.done ?? 0), 0);
+    const target = values.reduce((total, value) => total + (value?.target ?? 0), 0);
+    return [ACTIONS[kind], values.some((value) => value?.target != null) ? `${done} / ${target}` : `${done} · sans objectif`] as [string, string];
+  });
+  const monthly = periods.map((period) => {
+    const values = items(period.month);
+    return {
+      month: period.label.slice(0, 3),
+      done: values.reduce((total, value) => total + (value?.done ?? 0), 0),
+      target: values.some((value) => value?.target != null) ? values.reduce((total, value) => total + (value?.target ?? 0), 0) : null,
+    };
+  });
+  return <section className="space-y-4">
+    <FinanceMetrics items={totals} />
+    {!month && monthly.some((period) => period.done || period.target !== null) && <Card><CardContent className="space-y-3 p-4">
+      <h2 className="text-sm font-semibold">Actions par mois</h2>
+      <div className="h-56 min-w-0"><ResponsiveContainer width="100%" height="100%"><BarChart data={monthly}>
+        <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" /><YAxis allowDecimals={false} />
+        <Tooltip /><Legend /><Bar dataKey="target" name="Objectifs" fill={SERIES.objective} /><Bar dataKey="done" name="Actions réalisées" fill={SERIES.actual} />
+      </BarChart></ResponsiveContainer></div>
+    </CardContent></Card>}
+    <FinanceTable title="Actions réalisées et objectifs" headings={["Période", ...kinds.map((kind) => ACTIONS[kind])]}
+      description="Chaque cellule indique les actions réalisées et l’objectif quand il est renseigné."
+      rows={periods.map((period) => [period.label, ...items(period.month).map((value) => value?.target != null ? `${value.done} / ${value.target}` : `${value?.done ?? 0} / —`)])} />
+  </section>;
 }
