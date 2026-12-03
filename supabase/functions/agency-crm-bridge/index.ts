@@ -177,6 +177,30 @@ Deno.serve(async (request) => {
       return await respond({ clients: data ?? [] });
     }
 
+    if (operation === "list_crm_planning_estimates") {
+      const periodCode = clean(body?.periodCode);
+      if (!validPeriod(periodCode)) return await respond({ error: "Mois invalide." }, 400);
+
+      const pageSize = 1000;
+      const estimates = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await admin.from("previsions_clients")
+          .select("id, chiffre_affaires_estime_planning, planning_synced_at, client:establishments!previsions_clients_etablissement_id_fkey!inner(nom, agency_client_id)")
+          .eq("period_code", periodCode).not("planning_synced_at", "is", null)
+          .not("client.agency_client_id", "is", null).order("id").range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        for (const row of data ?? []) {
+          estimates.push({
+            agencyClientId: row.client.agency_client_id, nom: row.client.nom,
+            chiffre_affaires_estime_planning: row.chiffre_affaires_estime_planning,
+            planning_synced_at: row.planning_synced_at,
+          });
+        }
+        if ((data?.length ?? 0) < pageSize) break;
+      }
+      return await respond({ periodCode, estimates });
+    }
+
     if (operation === "sync_planning_estimates") {
       const items = Array.isArray(body?.items) ? body.items : [body];
       if (items.length === 0 || items.length > 500) return await respond({ error: "Lot vide ou trop volumineux." }, 400);
