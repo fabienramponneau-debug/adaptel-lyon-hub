@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { CRM_APP_OPERATIONS, DEFAULT_CRM_ORIGIN, privateJson } from "../supabase/functions/_shared/crm-app-auth.ts";
 
 const source = readFileSync(new URL("../supabase/functions/agency-crm-bridge/index.ts", import.meta.url), "utf8");
-const { outputText } = ts.transpileModule(source.replace(/^import .*;$/m, ""), {
+const { outputText } = ts.transpileModule(source.replace(/^import .*;$/gm, ""), {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 });
 const id = "00000000-0000-4000-8000-000000000221";
@@ -18,6 +19,8 @@ async function call(operation, fields = {}, withSecret = true, options = {}) {
   const calls = [];
   const objective = { period_code: periodCode, objectif_ca: 1000, objectif_marge: 250, updated_at: declaredAt };
   runInNewContext(outputText, {
+    CRM_APP_OPERATIONS, DEFAULT_CRM_ORIGIN, privateJson,
+    crmAppAccess: async () => privateJson({ url: "https://crm.example.test/auth#crm_ticket=fixture" }),
     Deno: { env: { get: () => "test-secret" }, serve: (callback) => { handler = callback; } },
     createClient: () => ({
       rpc: async (name, args) => {
@@ -59,11 +62,17 @@ async function call(operation, fields = {}, withSecret = true, options = {}) {
 }
 
 test("les nouvelles opérations du pont sont interdites sans secret et n’écrivent rien", async () => {
-  for (const operation of ["get_crm_agency_objective", "set_crm_agency_objective", "get_crm_action_objectives", "set_crm_action_objectives", "list_pending_crm_commissions", "review_crm_commission", "list_crm_planning_estimates", "update_crm_erp_code", "create_crm_establishment_from_agency", "set_crm_commercial", "list_crm_duplicates", "merge_crm_establishments", "list_crm_reference_values", "update_crm_establishment_profile"]) {
+  for (const operation of ["get_crm_agency_objective", "set_crm_agency_objective", "get_crm_action_objectives", "set_crm_action_objectives", "list_pending_crm_commissions", "review_crm_commission", "list_crm_planning_estimates", "update_crm_erp_code", "create_crm_establishment_from_agency", "set_crm_commercial", "list_crm_duplicates", "merge_crm_establishments", "list_crm_reference_values", "update_crm_establishment_profile", ...CRM_APP_OPERATIONS]) {
     const result = await call(operation, {}, false);
     assert.equal(result.status, 401);
     assert.equal(result.calls.length, 0);
   }
+});
+
+test("les nouvelles réponses de connexion ne sont jamais mises dans le journal du pont", async () => {
+  const result = await call("create_crm_login_ticket");
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.calls, []);
 });
 
 test("la lecture du planning conserve les montants synchronisés sans écriture métier", async () => {

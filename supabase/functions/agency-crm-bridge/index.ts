@@ -1,5 +1,7 @@
 // @ts-nocheck
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { CRM_APP_OPERATIONS, DEFAULT_CRM_ORIGIN, privateJson } from "../_shared/crm-app-auth.ts";
+import { crmAppAccess } from "./crm-app-access.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -60,6 +62,19 @@ Deno.serve(async (request) => {
     const actorName = [clean(body?.actor?.prenom), clean(body?.actor?.nom)].filter(Boolean).join(" ") || null;
     if (!validUuid(requestId) || !validUuid(actorAgencyUserId)) {
       return json({ error: "requestId et acteur agence valides obligatoires." }, 400);
+    }
+
+    // Ces opérations ont leur propre journal SQL. Le cache d'idempotence
+    // habituel enregistre les réponses et ne doit jamais recevoir une URL ticket.
+    if (CRM_APP_OPERATIONS.has(operation)) {
+      try {
+        return await crmAppAccess(admin, body, actorAgencyUserId, {
+          enabled: Deno.env.get("CRM_APP_ACCESS_ENABLED"),
+          crmOrigin: Deno.env.get("CRM_APP_ORIGIN") ?? DEFAULT_CRM_ORIGIN,
+        });
+      } catch {
+        return privateJson({ error: "Opération CRM indisponible. Réessayez." }, 500);
+      }
     }
 
     const { data: journal, error: journalError } = await admin
