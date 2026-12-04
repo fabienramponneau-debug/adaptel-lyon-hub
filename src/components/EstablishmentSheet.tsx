@@ -321,6 +321,7 @@ export const EstablishmentSheet = ({
           latitude: null,
           longitude: null,
           commercial_id: null,
+          is_agency: false,
           client_triggered_by: null,
           client_triggered_at: null,
         });
@@ -688,7 +689,8 @@ export const EstablishmentSheet = ({
         commentaire: model.commentaire || null,
         concurrent_id: model.concurrent_id || null,
         info_concurrent: model.info_concurrent || null,
-        commercial_id: model.commercial_id || userId,
+        commercial_id: model.is_agency ? null : model.commercial_id || userId,
+        is_agency: !!model.is_agency,
         latitude: coords ? coords.latitude : null,
         longitude: coords ? coords.longitude : null,
       };
@@ -858,7 +860,8 @@ export const EstablishmentSheet = ({
                         {triggeredByName}
                       </span>
                     )}
-              {model.statut === "client" && model.prime_status && <span>
+              {model.statut === "client" && model.is_agency && <span>Portefeuille Agence · sans prime</span>}
+              {model.statut === "client" && !model.is_agency && model.prime_status && <span>
                 {model.prime_status === "a_valider" ? "Prime en attente de validation"
                   : model.prime_status === "validee" ? "Éligibilité à la prime validée"
                   : model.prime_status === "refusee" ? "Éligibilité à la prime refusée"
@@ -938,16 +941,21 @@ export const EstablishmentSheet = ({
                       </label>
                       <Select
                         disabled={!isAdmin || converting}
-                        value={model.commercial_id || "none"}
-                        onValueChange={(v) =>
-                          onChange({ commercial_id: v === "none" ? null : v })
-                        }
+                        value={model.is_agency ? "agency" : model.commercial_id || "none"}
+                        onValueChange={(value) => {
+                          const isAgency = value === "agency";
+                          if (isAgency && (model.prime_status === "a_valider" || model.prime_status === "validee")
+                            && !window.confirm("Rattacher la fiche à l’Agence et retirer son éligibilité à la prime ? Les primes déjà confirmées sont conservées.")) return;
+                          if (isAgency && conversion) setConversion("historique");
+                          onChange({ is_agency: isAgency, commercial_id: value === "none" || isAgency ? null : value });
+                        }}
                       >
                         <SelectTrigger className="mt-1">
                           <SelectValue placeholder="Non renseigné" />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="none">Non renseigné</SelectItem>
+                          {(isAdmin || model.is_agency) && <SelectItem value="agency">Agence</SelectItem>}
                           {commercials.map((c: any) => (
                             <SelectItem key={c.id} value={c.id}>
                               {c.label}
@@ -963,11 +971,11 @@ export const EstablishmentSheet = ({
                     {!canEdit && <p className="col-span-2 text-sm text-slate-600">Cette fiche est en lecture seule pour votre compte.</p>}
                     {conversion && <div className="col-span-2 space-y-3 rounded-lg border p-4">
                       <p className="font-semibold">Confirmer le passage en client</p>
-                      <p className="text-sm">Responsable : {commercials.find((item) => item.id === model.commercial_id)?.label ?? "à attribuer"}</p>
+                      <p className="text-sm">Responsable : {model.is_agency ? "Agence" : commercials.find((item) => item.id === model.commercial_id)?.label ?? "à attribuer"}</p>
                       <label className="block text-sm">Type de conversion
                         <select className="ml-2 rounded-md border p-2" disabled={converting} value={conversion} onChange={(event) => setConversion(event.target.value as "historique" | "apporte")}>
                           <option value="historique">Client historique</option>
-                          <option value="apporte">Client apporté · prime à valider</option>
+                          {!model.is_agency && <option value="apporte">Client apporté · prime à valider</option>}
                         </select>
                       </label>
                       {conversion === "apporte" && <p className="text-sm text-slate-600">La direction statue sur la prime depuis l’App Agence. La date de déclenchement est enregistrée dès la déclaration.</p>}
@@ -976,7 +984,7 @@ export const EstablishmentSheet = ({
                       </label>}
                       {conversionError && <p role="alert" className="text-sm text-red-800">{conversionError}</p>}
                       <div className="flex flex-wrap gap-2">
-                        <Button type="button" disabled={converting || !model.commercial_id} onClick={() => void confirmConversion()}>Valider la conversion</Button>
+                        <Button type="button" disabled={converting || (!model.commercial_id && !model.is_agency)} onClick={() => void confirmConversion()}>Valider la conversion</Button>
                         <Button type="button" variant="outline" disabled={converting} onClick={() => setConversion(null)}>Annuler</Button>
                       </div>
                     </div>}

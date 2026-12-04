@@ -242,3 +242,24 @@ test("le rapprochement Edge contrôle le portefeuille jusqu’à l’écriture",
   assert.deepEqual(await call(), [200, 1, 1]);
   assert.deepEqual(await call({ role: "admin", owner: otherId }), [200, 1, 1]);
 });
+
+test("un réel ERP du portefeuille Agence est enregistré sans commercial", async () => {
+  const establishment = { ...prospect, commercial_id: null, is_agency: true };
+  const result = await sync([valid], { establishments: [establishment] });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.skippedWithoutCommercial, 0);
+  const row = result.financialWrites[0].payload[0];
+  assert.equal(row.user_id, null);
+  assert.deepEqual([row.chiffre_affaires, row.marge, row.marge_apres_cet, row.heures_facturees], [100, 20, 15, 10]);
+});
+
+test("un passage en Agence préserve le commercial des mois antérieurs", async () => {
+  const establishment = { ...prospect, commercial_id: null, is_agency: true };
+  const result = await sync([valid, { ...valid, periodCode: "2026-11" }], {
+    establishments: [establishment],
+    history: [{ etablissement_id: prospect.id, previous_commercial_id: "commercial", new_commercial_id: null,
+      previous_is_agency: false, new_is_agency: true, changed_at: "2026-11-10T00:00:00Z" }],
+  });
+  assert.equal(result.body.insertedActuals, 2);
+  assert.deepEqual(Array.from(result.financialWrites[0].payload, (row) => row.user_id), ["commercial", null]);
+});

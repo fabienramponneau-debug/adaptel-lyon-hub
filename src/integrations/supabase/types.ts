@@ -166,6 +166,7 @@ export type Database = {
           client_triggered_by: string | null
           code_postal: string | null
           commentaire: string | null
+          is_agency: boolean
           commercial_id: string | null
           erp_client_code: string | null
           concurrent_id: string | null
@@ -193,6 +194,7 @@ export type Database = {
           client_triggered_by?: string | null
           code_postal?: string | null
           commentaire?: string | null
+          is_agency?: boolean
           commercial_id?: string | null
           erp_client_code?: string | null
           concurrent_id?: string | null
@@ -220,6 +222,7 @@ export type Database = {
           client_triggered_by?: string | null
           code_postal?: string | null
           commentaire?: string | null
+          is_agency?: boolean
           commercial_id?: string | null
           erp_client_code?: string | null
           concurrent_id?: string | null
@@ -279,6 +282,10 @@ export type Database = {
       establishment_assignment_history: {
         Row: {
           changed_at: string
+          previous_is_agency: boolean
+          new_is_agency: boolean
+          actor_agency_user_id: string | null
+          actor_name: string | null
           changed_by: string | null
           etablissement_id: string
           id: string
@@ -287,6 +294,10 @@ export type Database = {
         }
         Insert: {
           changed_at?: string
+          previous_is_agency?: boolean
+          new_is_agency?: boolean
+          actor_agency_user_id?: string | null
+          actor_name?: string | null
           changed_by?: string | null
           etablissement_id: string
           id?: string
@@ -295,6 +306,10 @@ export type Database = {
         }
         Update: {
           changed_at?: string
+          previous_is_agency?: boolean
+          new_is_agency?: boolean
+          actor_agency_user_id?: string | null
+          actor_name?: string | null
           changed_by?: string | null
           etablissement_id?: string
           id?: string
@@ -499,7 +514,7 @@ export type Database = {
           prime_montant: number | null
           prime_taux: number | null
           updated_at: string
-          user_id: string
+          user_id: string | null
         }
         Insert: {
           agency_client_id?: string | null
@@ -520,7 +535,7 @@ export type Database = {
           prime_montant?: number | null
           prime_taux?: number | null
           updated_at?: string
-          user_id: string
+          user_id: string | null
         }
         Update: {
           agency_client_id?: string | null
@@ -541,7 +556,7 @@ export type Database = {
           prime_montant?: number | null
           prime_taux?: number | null
           updated_at?: string
-          user_id?: string
+          user_id?: string | null
         }
         Relationships: [
           {
@@ -608,7 +623,7 @@ export type Database = {
           period_code: string
           planning_synced_at: string | null
           updated_at: string
-          user_id: string
+          user_id: string | null
         }
         Insert: {
           chiffre_affaires_estime_planning?: number
@@ -622,7 +637,7 @@ export type Database = {
           period_code: string
           planning_synced_at?: string | null
           updated_at?: string
-          user_id: string
+          user_id: string | null
         }
         Update: {
           chiffre_affaires_estime_planning?: number
@@ -636,7 +651,7 @@ export type Database = {
           period_code?: string
           planning_synced_at?: string | null
           updated_at?: string
-          user_id?: string
+          user_id?: string | null
         }
         Relationships: [
           {

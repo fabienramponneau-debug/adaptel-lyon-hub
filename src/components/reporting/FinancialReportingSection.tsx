@@ -10,6 +10,7 @@ import { estimateCommission, planningLabel, type CommissionEstimateInput } from 
 export type FinancialTab = "summary" | "forecast" | "actual" | "activity" | "commissions";
 
 interface MonthSummary { objectiveRows: number; forecastRows: number; planningRows: number; hoursRows: number; comparisonRows: number; commissionRows: number; previousRows: number; month: number; objectiveCa: number; objectiveMargin: number; forecastCa: number; forecastMargin: number; planningEstimateCa: number; planningEstimateMargin: number; actualCa: number; actualMargin: number; marginBeforeCet: number; marginAfterCet: number; afterCetRows: number; hoursBilled: number; previousYearCa: number; prime: number; clients: Set<string>; marginReferences: Set<string>; confirmed: boolean; actualRows: number; confirmedRows: number }
+interface AgencyMonth { periodCode: string; actualRows: number; planningRows: number; revenue: number; before: number; after: number; afterRows: number; planning: number }
 interface ErpMonth { periodCode: string; revenue: number; marginBeforeCet: number; marginAfterCet: number; hoursBilled: number; erpRows: number }
 const ACTIONS = { visite: "Visites", phoning: "Phoning", mailing: "Mailing", rdv: "Rendez-vous" } as const;
 type ActionKind = keyof typeof ACTIONS;
@@ -29,6 +30,7 @@ const emptyRows = (): MonthSummary[] => MONTHS.map((_, index) => ({ objectiveRow
 export function FinancialReportingSection({ year, month, tab, revision }: { year: number; month: string; tab: FinancialTab; revision: number }) {
   const { currentRole, currentUserId, selectedUserId, selectedUserLabel } = useUserView();
   const [rows, setRows] = useState<MonthSummary[]>(emptyRows);
+  const [agencyMonths, setAgencyMonths] = useState<AgencyMonth[]>([]);
   const [erpMonths, setErpMonths] = useState<ErpMonth[]>([]);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [estimatePeriod, setEstimatePeriod] = useState("");
@@ -46,17 +48,19 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
     setLoadState("loading");
     setRows(emptyRows());
     setErpMonths([]);
+    setAgencyMonths([]);
     if ((!activeUserId && !showErp) || !validYear) return;
     const start = `${year}-01`;
     const end = `${year}-12`;
     const previousStart = `${year - 1}-01`;
     const previousEnd = `${year - 1}-12`;
     let targets = supabase.from("objectifs_financiers").select("user_id, period_code, objectif_ca, objectif_marge, reference_marge").gte("period_code", start).lte("period_code", end);
-    let forecasts = supabase.from("previsions_clients").select("period_code, chiffre_affaires_previsionnel, marge_previsionnelle, chiffre_affaires_estime_planning, marge_estimee_planning, planning_synced_at").gte("period_code", start).lte("period_code", end);
+    let forecasts = supabase.from("previsions_clients").select("user_id, period_code, chiffre_affaires_previsionnel, marge_previsionnelle, chiffre_affaires_estime_planning, marge_estimee_planning, planning_synced_at").gte("period_code", start).lte("period_code", end);
     let actuals = supabase.from("performances_clients").select("user_id, period_code, etablissement_id, chiffre_affaires, marge, marge_apres_cet, heures_facturees, statut_cloture").gte("period_code", start).lte("period_code", end);
     const finance = supabase.rpc("crm_reporting_finance_v1", { p_year: year, p_user_id: activeUserId });
     let previousActuals = supabase.from("performances_clients").select("period_code, chiffre_affaires, statut_cloture").gte("period_code", previousStart).lte("period_code", previousEnd);
     if (activeUserId) { targets = targets.eq("user_id", activeUserId); forecasts = forecasts.eq("user_id", activeUserId); actuals = actuals.eq("user_id", activeUserId); previousActuals = previousActuals.eq("user_id", activeUserId); }
+    else previousActuals = previousActuals.not("user_id", "is", null);
     try {
       const [targetRows, forecastRows, actualRows, financeResult, previousRows] = await Promise.all([
         readPortfolioPages((from, to) => targets.order("id").range(from, to)),
@@ -74,10 +78,40 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
     setEstimatePeriod(financeDetails.estimatePeriod ?? "");
     setEstimateInputs(financeDetails.commissionEstimateInputs ?? []);
     const next = emptyRows();
+    const agencyByPeriod = new Map<string, AgencyMonth>();
+    const agencyMonth = (periodCode: string) => {
+      const current = agencyByPeriod.get(periodCode);
+      if (current) return current;
+      const created = { periodCode, actualRows: 0, planningRows: 0, revenue: 0, before: 0, after: 0, afterRows: 0, planning: 0 };
+      agencyByPeriod.set(periodCode, created);
+      return created;
+    };
     const marginReferenceByUserPeriod = new Map<string, string>();
     for (const item of targetRows) { const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { const reference = item.reference_marge ?? "avant_cet"; row.objectiveRows++; row.objectiveCa += Number(item.objectif_ca); row.objectiveMargin += Number(item.objectif_marge); row.marginReferences.add(reference); marginReferenceByUserPeriod.set(`${item.user_id}|${item.period_code}`, reference); } }
-    for (const item of forecastRows) { const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { row.forecastRows++; row.forecastCa += Number(item.chiffre_affaires_previsionnel); row.forecastMargin += Number(item.marge_previsionnelle); if (item.planning_synced_at) { row.planningRows++; row.planningEstimateCa += Number(item.chiffre_affaires_estime_planning); row.planningEstimateMargin += Number(item.marge_estimee_planning); } } }
+    for (const item of forecastRows) {
+      if (item.user_id === null) {
+        if (item.planning_synced_at) {
+          const agency = agencyMonth(item.period_code);
+          agency.planningRows++;
+          agency.planning += Number(item.chiffre_affaires_estime_planning);
+        }
+        continue;
+      }
+      const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { row.forecastRows++; row.forecastCa += Number(item.chiffre_affaires_previsionnel); row.forecastMargin += Number(item.marge_previsionnelle); if (item.planning_synced_at) { row.planningRows++; row.planningEstimateCa += Number(item.chiffre_affaires_estime_planning); row.planningEstimateMargin += Number(item.marge_estimee_planning); } } }
     for (const item of actualRows) {
+      if (item.user_id === null) {
+        if (item.statut_cloture === "confirme") {
+          const agency = agencyMonth(item.period_code);
+          agency.actualRows++;
+          agency.revenue += Number(item.chiffre_affaires);
+          agency.before += Number(item.marge);
+          if (item.marge_apres_cet !== null) {
+            agency.after += Number(item.marge_apres_cet);
+            agency.afterRows++;
+          }
+        }
+        continue;
+      }
       const row = next[Number(item.period_code.slice(5, 7)) - 1];
       if (!row) continue;
       row.actualRows++;
@@ -101,6 +135,7 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
     for (const item of previousRows) { if (item.statut_cloture !== "confirme") continue; const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { row.previousRows++; row.previousYearCa += Number(item.chiffre_affaires); } }
     for (const row of next) row.confirmed = row.actualRows > 0 && row.actualRows === row.confirmedRows;
     setRows(next);
+    setAgencyMonths([...agencyByPeriod.values()]);
     setLoadState("ready");
     } catch {
       if (request === sequence.current) setLoadState("error");
@@ -111,6 +146,8 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
 
   const visible = month ? rows.filter((row) => row.month === Number(month)) : rows;
   const erp = month ? erpMonths.filter((item) => item.periodCode === `${year}-${month}`) : erpMonths;
+  const agency = agencyMonths.filter((item) => !month || item.periodCode === `${year}-${month}`);
+  const agencySum = (field: NumericField<AgencyMonth>) => agency.reduce((total, item) => total + item[field], 0);
   const sum = (field: NumericField<MonthSummary>) => visible.reduce((total, row) => total + row[field], 0);
   const confirmed = sum("confirmedRows");
   const actual = sum("actualCa");
@@ -214,6 +251,13 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
           </>}
         </CardContent></Card>
       </>}
+      {showErp && (tab === "summary" || tab === "actual" || tab === "forecast") && <FinanceTable
+        title="Portefeuille Agence"
+        headings={["Portefeuille", "CA planning", "CA HT confirmé", "Marge avant CET", "Marge après CET"]}
+        rows={[["Agence", plan(agencySum("planning"), agencySum("planningRows")),
+          money(agencySum("revenue"), agencySum("actualRows")), money(agencySum("before"), agencySum("actualRows")),
+          money(agencySum("after"), agencySum("afterRows") > 0 && agencySum("afterRows") === agencySum("actualRows"))]]}
+        description="Établissements rattachés directement à l’Agence. Les réels figurent déjà dans le global ERP." />}
       {tab === "forecast" && <FinanceTable title="Objectifs et prévisionnel" headings={["Période", "Objectif CA", "Objectif marge", "CA prévisionnel", "Marge prévisionnelle", "CA planning agence"]}
         rows={visible.map((row) => [MONTHS[row.month - 1], money(row.objectiveCa, row.objectiveRows), money(row.objectiveMargin, row.objectiveRows),
           money(row.forecastCa, row.forecastRows), money(row.forecastMargin, row.forecastRows), plan(row.planningEstimateCa, row.planningRows)])}

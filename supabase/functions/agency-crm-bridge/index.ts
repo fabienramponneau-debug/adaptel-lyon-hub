@@ -104,6 +104,22 @@ Deno.serve(async (request) => {
       journalId = journal.id;
     }
 
+    if (["update_crm_erp_code", "create_crm_establishment_from_agency", "set_crm_commercial"].includes(operation)) {
+      if (!actorName) return await respond({ error: "Nom de l’auteur agence obligatoire." }, 400);
+      if (operation !== "create_crm_establishment_from_agency" && !validUuid(clean(body.establishmentId))) {
+        return await respond({ error: "Identifiant de fiche CRM invalide." }, 400);
+      }
+      const { data, error } = await admin.rpc("crm_manage_linked_establishment", {
+        p_request_id: requestId, p_operation: operation, p_payload: body,
+      });
+      if (error?.code === "23505") return await respond({ error: "Ce client agence, matricule ERP ou SIRET est déjà utilisé." }, 409);
+      if (error?.code === "P0002") return await respond({ error: error.message }, 404);
+      if (error?.code === "42501") return await respond({ error: error.message }, 403);
+      if (["22023", "22P02", "P0001"].includes(error?.code)) return await respond({ error: error.message }, 400);
+      if (error) throw error;
+      return json({ client: data });
+    }
+
     if (operation === "link_client") {
       const establishmentId = clean(body?.establishmentId);
       const agencyClientId = clean(body?.agencyClientId);
@@ -163,7 +179,7 @@ Deno.serve(async (request) => {
       const agencyClientId = clean(body?.agencyClientId);
       let query = admin
         .from("establishments")
-        .select("id, nom, statut, agency_client_id, erp_client_code, commercial_id, client_triggered_by, client_triggered_at")
+        .select("id, nom, statut, agency_client_id, erp_client_code, commercial_id, is_agency, client_triggered_by, client_triggered_at")
         .not("agency_client_id", "is", null);
       if (agencyClientId) query = query.eq("agency_client_id", agencyClientId);
       const { data, error } = await query.order("nom");
@@ -214,9 +230,9 @@ Deno.serve(async (request) => {
           results.push({ agencyClientId, ok: false, error: "Données invalides." });
           continue;
         }
-        const { data: establishment, error: clientError } = await admin.from("establishments").select("id, commercial_id").eq("agency_client_id", agencyClientId).maybeSingle();
-        const userId = establishment?.commercial_id;
-        if (clientError || !establishment || !userId) {
+        const { data: establishment, error: clientError } = await admin.from("establishments").select("id, commercial_id, is_agency").eq("agency_client_id", agencyClientId).maybeSingle();
+        const userId = establishment?.commercial_id ?? null;
+        if (clientError || !establishment || (!userId && !establishment.is_agency)) {
           results.push({ agencyClientId, ok: false, error: "Client non rapproché ou sans commercial." });
           continue;
         }
@@ -542,36 +558,33 @@ Deno.serve(async (request) => {
       const to = clean(body?.to);
       if (!validDate(from) || !validDate(to) || from > to) return await respond({ error: "Période invalide." }, 400);
       if (userId && userId !== "tous" && !validUuid(userId)) return await respond({ error: "Commercial invalide." }, 400);
-      let actionsQuery = admin
-        .from("actions")
-        .select("id, date_action, type, statut_action, etablissement_id, user_id")
-        .gte("date_action", from)
-        .lte("date_action", to)
-        .order("date_action")
-        .range(0, 4999);
-      if (userId && userId !== "tous") actionsQuery = actionsQuery.eq("user_id", userId);
-      const { data: actions, error: actionsError } = await actionsQuery;
-      if (actionsError) throw actionsError;
-      const establishmentIds = [...new Set((actions ?? []).map((item) => item.etablissement_id))];
-      const profileIds = [...new Set((actions ?? []).map((item) => item.user_id))];
-      const [{ data: establishments, error: establishmentsError }, { data: profiles, error: profilesError }] = await Promise.all([
-        establishmentIds.length ? admin.from("establishments").select("id, nom").in("id", establishmentIds) : Promise.resolve({ data: [], error: null }),
-        profileIds.length ? admin.from("profiles").select("id, prenom, nom").in("id", profileIds) : Promise.resolve({ data: [], error: null }),
-      ]);
-      if (establishmentsError || profilesError) throw establishmentsError ?? profilesError;
-      const establishmentById = new Map((establishments ?? []).map((item) => [item.id, item.nom]));
-      const profileById = new Map((profiles ?? []).map((item) => [item.id, [item.prenom, item.nom].filter(Boolean).join(" ")]));
-      return await respond({
-        events: (actions ?? []).map((item) => ({
-          id: item.id,
-          date: item.date_action,
-          type: item.type,
-          statut: item.statut_action,
-          etablissement: establishmentById.get(item.etablissement_id) ?? null,
-          commercialId: item.user_id,
-          commercialNom: profileById.get(item.user_id) ?? null,
-        })),
-      });
+      const pageSize = 1000;
+      const events = [];
+      for (let offset = 0; ; offset += pageSize) {
+        let actionsQuery = admin.from("actions")
+          .select("id, date_action, type, statut_action, user_id, client:establishments!actions_etablissement_id_fkey(nom), commercial:profiles!actions_user_id_fkey(prenom, nom)")
+          .gte("date_action", from).lte("date_action", to)
+          .order("date_action").order("id").range(offset, offset + pageSize - 1);
+        if (userId && userId !== "tous") actionsQuery = actionsQuery.eq("user_id", userId);
+        const { data, error } = await actionsQuery;
+        if (error) {
+          console.error("list_crm_agenda", error.code, error.message);
+          throw error;
+        }
+        for (const item of data ?? []) {
+          events.push({
+            id: item.id,
+            date: item.date_action,
+            type: item.type,
+            statut: item.statut_action,
+            etablissement: item.client?.nom ?? null,
+            commercialId: item.user_id,
+            commercialNom: item.commercial ? [item.commercial.prenom, item.commercial.nom].filter(Boolean).join(" ") : null,
+          });
+        }
+        if ((data?.length ?? 0) < pageSize) break;
+      }
+      return await respond({ events });
     }
 
     if (operation === "get_crm_objectives_history") {

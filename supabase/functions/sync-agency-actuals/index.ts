@@ -183,7 +183,7 @@ Deno.serve(async (request) => {
 
     let linkedQuery = admin
       .from("establishments")
-      .select("id, agency_client_id, commercial_id")
+      .select("id, agency_client_id, commercial_id, is_agency")
       .not("agency_client_id", "is", null);
     const requestedAgencyIds = Array.isArray(body?.agencyClientIds)
       ? [...new Set(body.agencyClientIds.map(clean).filter(Boolean))]
@@ -202,26 +202,30 @@ Deno.serve(async (request) => {
     const linkByAgencyId = new Map(links.map((item) => [item.agency_client_id, item]));
     const assignmentHistoryByEstablishment = new Map();
     for (const establishmentIds of chunk(links.map((link) => link.id), 100)) {
-      const { data: historyRows, error: historyError } = await admin
-        .from("establishment_assignment_history")
-        .select("etablissement_id, previous_commercial_id, new_commercial_id, changed_at")
-        .in("etablissement_id", establishmentIds)
-        .order("changed_at", { ascending: true })
-        .range(0, 9999);
-      if (historyError) throw historyError;
-      for (const item of historyRows ?? []) {
-        const history = assignmentHistoryByEstablishment.get(item.etablissement_id) ?? [];
-        history.push({ ...item, changed_at: Date.parse(item.changed_at) });
-        assignmentHistoryByEstablishment.set(item.etablissement_id, history);
+      for (let offset = 0; ; offset += pageSize) {
+        const { data: historyRows, error: historyError } = await admin
+          .from("establishment_assignment_history")
+          .select("etablissement_id, previous_commercial_id, new_commercial_id, previous_is_agency, new_is_agency, changed_at")
+          .in("etablissement_id", establishmentIds)
+          .order("changed_at").order("id").range(offset, offset + pageSize - 1);
+        if (historyError) throw historyError;
+        for (const item of historyRows ?? []) {
+          const history = assignmentHistoryByEstablishment.get(item.etablissement_id) ?? [];
+          history.push({ ...item, changed_at: Date.parse(item.changed_at) });
+          assignmentHistoryByEstablishment.set(item.etablissement_id, history);
+        }
+        if ((historyRows?.length ?? 0) < pageSize) break;
       }
     }
-    const commercialForPeriod = (link, periodCode) => {
+    const assignmentForPeriod = (link, periodCode) => {
       const history = assignmentHistoryByEstablishment.get(link.id) ?? [];
       const periodEnd = Date.parse(nextPeriodStart(periodCode));
       const lastEffective = [...history].reverse().find((item) => item.changed_at < periodEnd);
-      if (lastEffective) return lastEffective.new_commercial_id;
+      if (lastEffective) return { commercialId: lastEffective.new_commercial_id, isAgency: lastEffective.new_is_agency };
       const firstLater = history.find((item) => item.changed_at >= periodEnd);
-      return firstLater ? firstLater.previous_commercial_id : link.commercial_id;
+      return firstLater
+        ? { commercialId: firstLater.previous_commercial_id, isAgency: firstLater.previous_is_agency }
+        : { commercialId: link.commercial_id, isAgency: link.is_agency };
     };
     const allActuals = [];
     let erpMonths = null;
@@ -302,6 +306,7 @@ Deno.serve(async (request) => {
     }
 
     const rows = [];
+    const agencyScopes = new Set();
     let skippedWithoutCommercial = 0;
     let skippedInvalid = 0;
     const receivedKeys = new Set();
@@ -324,9 +329,10 @@ Deno.serve(async (request) => {
         continue;
       }
       receivedKeys.add(key);
-      const historicalCommercialId = commercialForPeriod(link, periodCode);
+      const assignment = assignmentForPeriod(link, periodCode);
+      if (assignment.isAgency) agencyScopes.add(`${link.id}|${periodCode}`);
       rows.push({
-        user_id: historicalCommercialId,
+        user_id: assignment.commercialId,
         etablissement_id: link.id,
         period_code: periodCode,
         chiffre_affaires: revenue,
@@ -415,7 +421,7 @@ Deno.serve(async (request) => {
     for (const row of rows) {
       const existing = existingByKey.get(`${row.etablissement_id}|${row.period_code}`);
       if (!existing) {
-        if (!row.user_id) {
+        if (!row.user_id && !agencyScopes.has(`${row.etablissement_id}|${row.period_code}`)) {
           skippedWithoutCommercial++;
           continue;
         }

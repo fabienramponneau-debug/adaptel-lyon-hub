@@ -15,10 +15,10 @@ test("le rapprochement agence reste strictement technique", () => {
   assert.ok(!block.includes("commercial_id:"));
 });
 
-test("le CA planning suit uniquement commercial_id", () => {
+test("le CA planning suit la vraie attribution, y compris Agence", () => {
   const source = read("supabase/functions/agency-crm-bridge/index.ts");
   const block = source.slice(source.indexOf('if (operation === "sync_planning_estimates")'), source.indexOf('if (operation === "set_crm_objectives")'));
-  assert.ok(block.includes('select("id, commercial_id")'));
+  assert.ok(block.includes('select("id, commercial_id, is_agency")'));
   assert.ok(block.includes("establishment?.commercial_id"));
   assert.ok(block.includes('onConflict: "etablissement_id,period_code"'));
   assert.ok(!block.includes("client_triggered_by"));
@@ -26,10 +26,10 @@ test("le CA planning suit uniquement commercial_id", () => {
 
 test("le CA réel conserve l'attribution des périodes existantes", () => {
   const source = read("supabase/functions/sync-agency-actuals/index.ts");
-  assert.ok(source.includes('select("id, agency_client_id, commercial_id")'));
-  assert.ok(source.includes("commercialForPeriod(link, periodCode)"));
+  assert.ok(source.includes('select("id, agency_client_id, commercial_id, is_agency")'));
+  assert.ok(source.includes("assignmentForPeriod(link, periodCode)"));
   assert.ok(source.includes("establishment_assignment_history"));
-  assert.ok(source.includes("user_id: historicalCommercialId"));
+  assert.ok(source.includes("user_id: assignment.commercialId"));
   assert.ok(source.includes("user_id: existing.user_id"));
   const importBlock = source.slice(source.indexOf("const rows = []"), source.indexOf("const existingByKey"));
   assert.ok(!importBlock.includes("client_triggered_by"));
@@ -40,7 +40,7 @@ test("le CRM affiche et historise l'attribution commerciale", () => {
   const ui = read("src/components/EstablishmentSheet.tsx");
   const migration = read("supabase/migrations/20261123165220_unify_commercial_assignment.sql");
   assert.ok(ui.includes("Commercial attribué"));
-  assert.ok(ui.includes('onChange({ commercial_id: v === "none" ? null : v })'));
+  assert.ok(ui.includes('onChange({ is_agency: isAgency, commercial_id: value === "none" || isAgency ? null : value })'));
   assert.ok(!ui.includes("Commercial déclencheur (pour reporting)"));
   assert.ok(migration.includes("establishment_assignment_history"));
   assert.ok(migration.includes("after insert or update of commercial_id"));
