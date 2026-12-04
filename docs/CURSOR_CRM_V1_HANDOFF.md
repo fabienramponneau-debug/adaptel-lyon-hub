@@ -141,3 +141,38 @@ Ajouter les opérations suivantes à la liste **admin** de `crm-pont`. Conserver
 `create_crm_establishment_from_agency` exige maintenant `activityId` et `sectorId`. `groupId` reste facultatif. Utiliser uniquement les UUID du référentiel de leur catégorie. `list_linked_clients` ajoute `activite_id, secteur_id, groupe_id, actif, needs_profile_completion`. Passer `incompleteOnly: true` pour limiter la réponse aux fiches liées auxquelles il manque l’activité ou le secteur.
 
 La liste des doublons regroupe les fiches actives de même nom normalisé, celles partageant un SIRET ou un matricule et les noms dont la similarité trigramme atteint 0,84 (au moins dix caractères et au plus cinq caractères d’écart de longueur). Une fiche ne figure que dans un groupe. La fusion transfère les actions, contacts, prévisions et leurs historiques concernés. Elle archive la fiche absorbée et conserve son historique d’attribution et de conversion ainsi que tout réel manuel sur sa fiche d’origine. Une liaison agence unique peut suivre la fiche conservée. Le journal enregistre les deux identifiants, les compteurs et l’auteur. HTTP 409 indique deux liaisons incompatibles, un réel ERP ou dossier de prime sur la fiche absorbée, ou un conflit de matricule ou de prévision mensuelle. La fusion ne recalcule aucune donnée financière.
+# Authentification commune CRM · contrat et état de l’activation
+
+Base CRM `66fe31d`. La recette temporaire a utilisé uniquement la migration `crm_app_access_tickets` et le pont CRM, sans publication du navigateur CRM ni modification du dépôt App Agence. La connexion directe de secours reste disponible.
+
+**Activation suspendue.** Les quatre opérations ci-dessous décrivent le contrat à brancher après validation du transport de session. Le pont de production v17 n’expose pas ces opérations. La recette précédente vérifiait la session en mémoire sur le serveur. Le JWT standard Supabase contient un champ `email` lisible par son destinataire, même lorsque la réponse JSON ne contient aucun champ `email`. Pour garder l’adresse strictement côté serveur, il faut une session CRM opaque à cookie HttpOnly et un serveur CRM qui porte le jeton Supabase et exécute les requêtes avec les droits de l’utilisateur. Ne pas configurer le bouton App ni activer l’interrupteur avant cette décision.
+
+## Contrat à reprendre côté App
+
+Conserver `x-adaptel-sync-secret` exclusivement entre serveurs et générer un `requestId` UUID. Déduire `actor.agencyUserId` et le booléen `actor.isAdmin` d’une session App valide et d’un profil App actif lu côté serveur. Ignorer ces deux champs dans tout corps soumis par le navigateur. Vérifier également l’existence de l’utilisateur App cible avant de gérer son accès. Le rôle App ne confère aucun rôle CRM.
+
+| Opération | Destinataire et paramètres |
+|---|---|
+| `list_crm_user_links` | `agency-crm-bridge`, admin App. Renvoie les liaisons, dates, auteurs et états CRM. En pilote, seulement Test CRM. |
+| `set_crm_access` | `agency-crm-bridge`, admin App. `appUserId` et `mode: "existing"`, `crmUserId` et `role` pour relier explicitement un compte. `mode: "create"`, `prenom`, `nom` et `role` après activation pour créer un compte avec adresse technique et mot de passe aléatoire. `mode: "disable"` supprime la liaison, invalide ses tickets et désactive le profil CRM. Révoquer explicitement avant un changement de compte lié. |
+| `create_crm_login_ticket` | `agency-crm-bridge`, profil App actif. `appUserId` doit correspondre à l’acteur. Renvoie uniquement `{ url }` vers `/auth#crm_ticket=…`. Sans liaison active ou autorisée, 403. |
+| `redeem_crm_login_ticket` | Appel POST depuis la page CRM avec `{ ticket }` dans le corps. Origine CRM exacte. La page retire le fragment avant l’appel. La session Supabase reste côté serveur dans le transport opaque proposé. |
+
+Messages à traiter côté App et CRM : 401 « Accès refusé » si le secret serveur manque ou est invalide, 403 « Accès CRM non autorisé » si le profil est inactif, non lié ou si l’appelant n’a pas les droits, 409 « Ce compte CRM ou ce compte App est déjà lié » si la liaison entre en conflit. Pour un ticket inconnu, expiré ou consommé, afficher « Ce lien est invalide, expiré ou déjà utilisé. Rouvrez le CRM depuis l’App Agence. » avec le lien de retour. En cas d’indisponibilité, inviter à rouvrir le CRM depuis l’App. L’App ne reçoit que l’URL `https://<origine-crm>/auth#crm_ticket=…`, qu’elle ne doit ni journaliser ni enregistrer.
+
+Configurer `CRM_APP_ORIGIN` avec l’origine HTTPS de la page CRM. Conserver `CRM_APP_ACCESS_ENABLED` absent ou différent de `true`. Cela réserve les tickets et la gestion du pilote à Test CRM et interdit la création de comptes via le pont. Le secret du pont est contrôlé avant toute opération. Les opérations sensibles contournent le cache du journal qui archive les réponses usuelles. Le journal dédié ne contient que les identifiants, actions et horodatages. Le ticket brut existe seulement dans le fragment et dans le corps POST de rachat. Le mot de passe de création et les champs Auth internes ne doivent jamais être journalisés. En cas d’incident de transport pendant le provisionnement, réconcilier manuellement le compte technique avant une nouvelle création.
+
+## Recette et critères de publication
+
+1. Le profil de recette `821fada8-e9a4-423f-b3d1-d8c175f77115` existe dans Auth et dans `profiles` sur le projet `hwkhaxawsqvgarxlqzzd`. Rôle `commercial`, actif lors du contrôle. L’autorisation du pilote utilise exclusivement cet UUID. Prévoir un moyen vérifié de retirer les fonctions de recette et de restaurer la version précédente du pont.
+2. Sur un environnement jetable appliquer seulement la migration `crm_app_access_tickets` et exécuter `tests/crm-app-login-tickets.sql`. Ne pas exécuter de `db push` global.
+3. Le serveur lit l’adresse via `auth.admin.getUserById` uniquement après le contrôle du ticket et de l’UUID lié. Il l’utilise en mémoire pour `generateLink(type: "recovery")`, puis transmet uniquement le hash Auth à `verifyOtp`. Pour la recette serveur, conserver la session entière en mémoire et ne retourner que l’UUID vérifié, le rôle et les statuts. Vérifier les refus après réutilisation, après 60 s, sans secret, sans liaison et après désactivation.
+4. Supprimer la liaison de recette avec `mode: "disable"` et confirmer le profil Test CRM inactif. Retirer les fonctions de recette si la preuve Auth échoue. Ne jamais activer l’interrupteur pendant ce chantier.
+
+Résultat de la recette serveur : session réelle validée pour le profil pilote, rôle `commercial`. Refus 401 sans secret et 403 sans liaison, en cas de réutilisation, d’expiration ou d’inactivité. La durée initiale de 60 s a été vérifiée avant de faire expirer le ticket de test pour contrôler le refus. Le pont n’a créé aucune ligne de journal pour les opérations de recette. La session et la liaison ont été révoquées.
+
+## Correctif RLS appliqué
+
+État observé avant la phase 2 : **3 profils actifs, 1 inactif**. La migration `20261204165526_crm_require_active_profile` ajoute un contrôle restrictif au rôle authentifié sur les tables métier et les justificatifs privés dans `storage.objects`. Elle protège aussi le RPC des totaux de commissions qui s’exécute sous `SECURITY DEFINER`. Les politiques métier préexistantes continuent de définir les périmètres des profils actifs.
+
+Le test transactionnel a comparé 23 relations lisibles par le rôle authentifié avant et après le correctif. Aucune différence pour Fabien, Céline et Hélène. TEST CRM n’avait plus aucune ligne visible et les essais d’écriture et de lecture du RPC ont été refusés. Les anciens liens signés de justificatifs peuvent rester valides jusqu’à leur expiration. Un profil désactivé ne peut plus en demander de nouveaux.
