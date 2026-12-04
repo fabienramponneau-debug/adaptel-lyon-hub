@@ -1,7 +1,8 @@
 // @ts-nocheck
 // src/pages/Etablissements.tsx
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -92,6 +93,7 @@ type ActionStatut = "a_venir" | "effectue";
 type PortfolioView = "mine" | "history";
 
 export default function Etablissements() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { currentRole, currentUserId, selectedUserId, selectedUserLabel, loadingUserView } =
     useUserView();
   const commercialId = portfolioCommercialId(selectedUserId);
@@ -102,6 +104,7 @@ export default function Etablissements() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const loadSequence = useRef(0);
+  const lastFetchStartedAt = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [portfolioView, setPortfolioView] = useState<PortfolioView>("mine");
@@ -175,17 +178,8 @@ export default function Etablissements() {
     return () => window.clearTimeout(timeout);
   }, [q]);
 
-  // Fetch data
-  useEffect(() => {
-    if (!loadingUserView) {
-      fetchRows();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadingUserView, fStatut, portfolioView, selectedUserId, search, searchGroup, searchSector, searchActivity, searchCity]);
-
-  useEffect(() => { void fetchParametrages(); }, []);
-
-  async function fetchRows() {
+  const fetchRows = useCallback(async () => {
+    lastFetchStartedAt.current = Date.now();
     const sequence = ++loadSequence.current;
     setLoading(true);
     setLoadFailed(false);
@@ -240,7 +234,39 @@ export default function Etablissements() {
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
-  }
+  }, [fStatut, commercialId, portfolioView, search, searchGroup, searchSector, searchActivity, searchCity]);
+
+  useEffect(() => {
+    if (!loadingUserView) void fetchRows();
+  }, [fetchRows, loadingUserView]);
+
+  useEffect(() => { void fetchParametrages(); }, []);
+
+  const refreshVisiblePortfolio = useCallback(() => {
+    if (loadingUserView || document.visibilityState !== "visible") return;
+    // Le retour sur un onglet peut émettre focus et visibilitychange ensemble.
+    if (Date.now() - lastFetchStartedAt.current < 400) return;
+    void fetchRows();
+  }, [fetchRows, loadingUserView]);
+
+  useEffect(() => {
+    window.addEventListener("focus", refreshVisiblePortfolio);
+    document.addEventListener("visibilitychange", refreshVisiblePortfolio);
+    return () => {
+      window.removeEventListener("focus", refreshVisiblePortfolio);
+      document.removeEventListener("visibilitychange", refreshVisiblePortfolio);
+    };
+  }, [refreshVisiblePortfolio]);
+
+  useEffect(() => {
+    const linkedId = searchParams.get("fiche");
+    if (loadingUserView || !linkedId || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(linkedId)) return;
+    setSelectedId(linkedId);
+    setSheetOpen(true);
+    const rest = new URLSearchParams(searchParams);
+    rest.delete("fiche");
+    setSearchParams(rest, { replace: true });
+  }, [loadingUserView, searchParams, setSearchParams]);
 
   async function fetchParametrages() {
     const { data, error } = await supabase
@@ -673,6 +699,7 @@ export default function Etablissements() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                 <Input
                   value={q}
+                  onFocus={refreshVisiblePortfolio}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder="Nom, ville, matricule ERP ou SIRET"
                   className="pl-9 h-9 rounded-md border-gray-300 bg-white text-sm focus:border-blue-300"

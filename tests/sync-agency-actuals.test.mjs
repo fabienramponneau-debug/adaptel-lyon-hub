@@ -181,11 +181,14 @@ test("le rapprochement Edge contrôle le portefeuille jusqu’à l’écriture",
   const establishmentId = "00000000-0000-4000-8000-000000000221";
   const callerId = "00000000-0000-4000-8000-000000000222";
   const otherId = "00000000-0000-4000-8000-000000000223";
-  const call = async ({ owner = callerId, role = "commercial", reassigned = false } = {}) => {
+  const call = async ({
+    owner = callerId, role = "commercial", reassigned = false, duplicate = false, readable = true, raced = false,
+  } = {}) => {
     let handler;
     let agencyRequests = 0;
     let applied = 0;
-    const createClient = () => ({
+    let writeAttempted = false;
+    const createClient = (_url, _key, options) => ({
       auth: { getUser: async () => ({ data: { user: { id: callerId } } }) },
       from(table) {
         const criteria = new Map();
@@ -206,9 +209,15 @@ test("le rapprochement Edge contrôle le portefeuille jusqu’à l’écriture",
             let data;
             if (table === "profiles") data = { id: callerId, role, actif: true };
             else if (table === "agency_bridge_journal") data = { id: "journal" };
-            else if (conflict) data = null;
+            else if (conflict) data = duplicate || (raced && writeAttempted)
+              ? [{ id: otherId, agency_client_id: valid.agencyClientId }] : [];
+            else if (criteria.get("id") === otherId && options?.global) {
+              data = readable ? { id: otherId, nom: "Fiche déjà rapprochée" } : null;
+            }
             else if (!update) data = { id: establishmentId, statut: "client", commercial_id: owner };
             else {
+              writeAttempted = true;
+              if (raced) return Promise.resolve({ data: null, error: { code: "23505" } }).then(resolve, reject);
               assert.equal(criteria.get("statut"), "client");
               assert.equal(criteria.get("agency_client_id"), null);
               assert.equal(criteria.get("erp_client_code"), null);
@@ -235,12 +244,23 @@ test("le rapprochement Edge contrôle le portefeuille jusqu’à l’écriture",
       method: "POST", headers: { Authorization: "Bearer mock" },
       body: JSON.stringify({ operation: "link_agency_client", establishmentId, agencyClientId: valid.agencyClientId, erpClientCode: "RECETTE" }),
     }));
-    return [response.status, applied, agencyRequests];
+    return { status: response.status, applied, agencyRequests, data: await response.json() };
   };
-  assert.deepEqual(await call({ owner: otherId }), [403, 0, 0]);
-  assert.deepEqual(await call({ reassigned: true }), [409, 0, 1]);
-  assert.deepEqual(await call(), [200, 1, 1]);
-  assert.deepEqual(await call({ role: "admin", owner: otherId }), [200, 1, 1]);
+  const metrics = ({ status, applied, agencyRequests }) => [status, applied, agencyRequests];
+  assert.deepEqual(metrics(await call({ owner: otherId })), [403, 0, 0]);
+  assert.deepEqual(metrics(await call({ reassigned: true })), [409, 0, 1]);
+  assert.deepEqual(metrics(await call()), [200, 1, 1]);
+  assert.deepEqual(metrics(await call({ role: "admin", owner: otherId })), [200, 1, 1]);
+
+  for (const options of [{ duplicate: true }, { raced: true }]) {
+    const result = await call(options);
+    assert.deepEqual(metrics(result), [409, 0, 1]);
+    assert.match(result.data.error, /déjà lié à une autre fiche CRM/);
+    assert.deepEqual(result.data.conflictingEstablishment, { id: otherId, nom: "Fiche déjà rapprochée" });
+  }
+  const hidden = await call({ duplicate: true, readable: false });
+  assert.equal(hidden.status, 409);
+  assert.equal(hidden.data.conflictingEstablishment, undefined);
 });
 
 test("un réel ERP du portefeuille Agence est enregistré sans commercial", async () => {

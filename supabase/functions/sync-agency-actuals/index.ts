@@ -63,12 +63,13 @@ Deno.serve(async (request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     let caller = null;
+    let callerClient = null;
     let profile = { id: null, prenom: "Synchronisation", nom: "quotidienne", role: "admin", actif: true };
     if (isScheduled) {
       if (operation !== "sync_actuals") return json({ error: "Le jeton planifié ne permet que la synchronisation des réels." }, 403);
     } else {
       if (!authorization) return json({ error: "Session absente." }, 401);
-      const callerClient = createClient(supabaseUrl, anonKey, {
+      callerClient = createClient(supabaseUrl, anonKey, {
         global: { headers: { Authorization: authorization } },
         auth: { persistSession: false, autoRefreshToken: false },
       });
@@ -150,8 +151,25 @@ Deno.serve(async (request) => {
       if (!agencyResponse.ok) return json({ error: agencyResponse.body?.error ?? "Vérification agence impossible." }, agencyResponse.status);
       const trustedClient = (agencyResponse.body?.clients ?? []).find((client) => clean(client?.agencyClientId) === agencyClientId && clean(client?.erpClientCode) === erpClientCode);
       if (!trustedClient) return json({ error: "Le client agence sélectionné n'a pas pu être confirmé." }, 409);
-      const { data: conflict } = await admin.from("establishments").select("id").or(`agency_client_id.eq.${agencyClientId},erp_client_code.eq.${erpClientCode}`).neq("id", establishmentId).limit(1).maybeSingle();
-      if (conflict) return json({ error: "Ce client agence est déjà lié à une autre fiche CRM." }, 409);
+      const findLinkConflict = async () => {
+        const erpPattern = erpClientCode.replaceAll("_", "\\_");
+        const { data, error } = await admin.from("establishments").select("id, agency_client_id")
+          .or(`agency_client_id.eq.${agencyClientId},erp_client_code.ilike.${erpPattern}`)
+          .neq("id", establishmentId).limit(2);
+        if (error) throw error;
+        return data?.find((item) => item.agency_client_id === agencyClientId) ?? data?.[0] ?? null;
+      };
+      const rejectLinkConflict = async (conflict) => {
+        const { data: visible } = await callerClient.from("establishments").select("id, nom").eq("id", conflict.id).maybeSingle();
+        return json({
+          error: conflict.agency_client_id === agencyClientId
+            ? "Ce client agence est déjà lié à une autre fiche CRM."
+            : "Ce matricule ERP est déjà utilisé par une autre fiche CRM.",
+          ...(visible ? { conflictingEstablishment: visible } : {}),
+        }, 409);
+      };
+      const conflict = await findLinkConflict();
+      if (conflict) return await rejectLinkConflict(conflict);
       let linkQuery = admin.from("establishments").update({
         agency_client_id: agencyClientId,
         erp_client_code: erpClientCode,
@@ -164,6 +182,11 @@ Deno.serve(async (request) => {
         ? linkQuery.eq("erp_client_code", erpClientCode) : linkQuery.is("erp_client_code", null);
       const { data: linked, error: linkError } = await linkQuery
         .select("id, agency_client_id, erp_client_code, siret, commercial_id, client_triggered_by, client_triggered_at").maybeSingle();
+      if (linkError?.code === "23505") {
+        const concurrentConflict = await findLinkConflict();
+        if (concurrentConflict) return await rejectLinkConflict(concurrentConflict);
+        return json({ error: "Un matricule ERP ou SIRET est déjà utilisé par une autre fiche CRM." }, 409);
+      }
       if (linkError || !linked) return json({ error: "La fiche ou son attribution a changé. Rechargez-la puis réessayez." }, 409);
       return json({ client: linked });
     }

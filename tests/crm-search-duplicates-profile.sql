@@ -85,6 +85,9 @@ begin
       and e.commercial_id=rep and e.activite_id=ref_activity and e.secteur_id=ref_sector and e.groupe_id=ref_group) then
     raise exception 'Création, profil et liaison doivent être atomiques.';
   end if;
+  if not exists(select 1 from public.search_crm_establishments('hotel saint genis '||suffix) r where r->>'id'=absorb_id::text) then
+    raise exception 'La recherche CRM ne retrouve pas la fiche créée par le pont.';
+  end if;
   if not exists(select 1 from public.search_crm_establishments(upper(erp_code)) r where r->>'id'=absorb_id::text)
     or exists(select 1 from public.search_crm_establishments(upper(erp_code),true) r where r->>'id'=absorb_id::text)
     or not exists(select 1 from public.search_crm_establishments('saint genis hotel '||suffix,true) r where r->>'id'=keep_id::text) then
@@ -157,6 +160,10 @@ begin
     or not exists(select 1 from public.agency_bridge_journal j where j.request_id=qa.request_id and actor_agency_user_id=actor
         and status='success' and response_body->>'absorbedId'=absorb_id::text) then
     raise exception 'Fusion, conservation des attributions ou traçabilité incorrecte.';
+  end if;
+  if not exists(select 1 from public.search_crm_establishments(erp_code) r where r->>'id'=keep_id::text)
+    or exists(select 1 from public.search_crm_establishments('hotel saint genis '||suffix) r where r->>'id'=absorb_id::text) then
+    raise exception 'La recherche doit retrouver la liaison transférée et écarter la fiche archivée.';
   end if;
   reset role;
   if (select count(*) from public.performances_clients where period_code='2026-10' and statut_cloture='confirme')<>30
