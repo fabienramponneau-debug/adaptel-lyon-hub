@@ -13,7 +13,7 @@ const actor = { agencyUserId: "00000000-0000-4000-8000-000000000222", prenom: "D
 const periodCode = "2026-12";
 const declaredAt = "2026-12-01T10:00:00Z";
 
-async function call(operation, fields = {}, withSecret = true) {
+async function call(operation, fields = {}, withSecret = true, options = {}) {
   let handler;
   const calls = [];
   const objective = { period_code: periodCode, objectif_ca: 1000, objectif_marge: 250, updated_at: declaredAt };
@@ -22,19 +22,28 @@ async function call(operation, fields = {}, withSecret = true) {
     createClient: () => ({
       rpc: async (name, args) => {
         calls.push({ name, args });
-        return { data: { primeStatus: "validee", decidedAt: declaredAt }, error: null };
+        return { data: { primeStatus: "validee", decidedAt: declaredAt }, error: options.rpcError ?? null };
       },
       from(table) {
-        const data = {
+        let data = {
           agency_bridge_journal: { id },
           objectifs_financiers_agence: objective,
           objectifs_actions: [{ action_type: "visite", objectif: 4 }, { action_type: "visite", objectif: 2 }],
           previsions_clients: [{ id, client: { agency_client_id: id, nom: "Client recette" }, chiffre_affaires_estime_planning: 0, planning_synced_at: declaredAt }],
-          establishments: [{ id, nom: "Client recette", client_triggered_by: id, prime_declared_at: declaredAt, client_conversion_history: [] }],
+          actions: options.events ?? [],
+          establishments: options.establishment ?? [{ id, nom: "Client recette", client_triggered_by: id, prime_declared_at: declaredAt, client_conversion_history: [] }],
         }[table];
         const query = { then: (resolve, reject) => Promise.resolve({ data, error: null }).then(resolve, reject) };
         for (const method of ["select", "eq", "in", "not", "range", "order", "maybeSingle", "single", "update", "insert", "upsert"]) {
           query[method] = (...args) => { calls.push({ table, method, args }); return query; };
+        }
+        if (table === "actions") {
+          query.gte = query.lte = () => query;
+          query.range = (from, to) => {
+            calls.push({ table, method: "range", args: [from, to] });
+            data = (options.events ?? []).slice(from, to + 1);
+            return query;
+          };
         }
         return query;
       },
@@ -49,7 +58,7 @@ async function call(operation, fields = {}, withSecret = true) {
 }
 
 test("les nouvelles opérations du pont sont interdites sans secret et n’écrivent rien", async () => {
-  for (const operation of ["get_crm_agency_objective", "set_crm_agency_objective", "get_crm_action_objectives", "set_crm_action_objectives", "list_pending_crm_commissions", "review_crm_commission", "list_crm_planning_estimates"]) {
+  for (const operation of ["get_crm_agency_objective", "set_crm_agency_objective", "get_crm_action_objectives", "set_crm_action_objectives", "list_pending_crm_commissions", "review_crm_commission", "list_crm_planning_estimates", "update_crm_erp_code", "create_crm_establishment_from_agency", "set_crm_commercial"]) {
     const result = await call(operation, {}, false);
     assert.equal(result.status, 401);
     assert.equal(result.calls.length, 0);
@@ -101,4 +110,40 @@ test("la décision est liée à la déclaration et à l’auteur agence sans acc
   assert.equal(decision.p_actor_id, actor.agencyUserId);
   assert.equal(decision.p_actor_name, "Direction Recette");
   assert.ok(!Object.hasOwn(decision, "p_decided_at"));
+});
+
+test("le pont accepte le planning d’un client Agence et refuse une fiche non attribuée", async () => {
+  const fields = { agencyClientId: id, estimatedRevenue: 120 };
+  const accepted = await call("sync_planning_estimates", fields, true, { establishment: { id, commercial_id: null, is_agency: true } });
+  assert.equal(accepted.body.successCount, 1);
+  assert.equal(accepted.calls.find((item) => item.method === "upsert").args[0].user_id, null);
+  const refused = await call("sync_planning_estimates", fields, true, { establishment: { id, commercial_id: null, is_agency: false } });
+  assert.equal(refused.body.successCount, 0);
+  assert.ok(!refused.calls.some((item) => item.method === "upsert"));
+});
+
+test("les mutations du portefeuille requièrent un auteur et transmettent les conflits", async () => {
+  const fields = { establishmentId: id, erpClientCode: "3100747" };
+  const missingActor = await call("update_crm_erp_code", { ...fields, actor: { agencyUserId: actor.agencyUserId } });
+  assert.equal(missingActor.status, 400);
+  assert.ok(!missingActor.calls.some((item) => item.name));
+  const duplicate = await call("update_crm_erp_code", fields, true, { rpcError: { code: "23505" } });
+  assert.equal(duplicate.status, 409);
+  const mutation = duplicate.calls.find((item) => item.name === "crm_manage_linked_establishment");
+  assert.equal(mutation.args.p_request_id, id);
+  assert.equal(mutation.args.p_payload.erpClientCode, fields.erpClientCode);
+});
+
+test("l’agenda pagine au-delà de 5000 actions et conserve la forme des événements", async () => {
+  const events = Array.from({ length: 5301 }, (_, index) => ({
+    id: String(index), date_action: "2026-01-01", type: "visite", statut_action: "effectue",
+    user_id: id, client: { nom: "Fiche recette" }, commercial: { prenom: "Direction", nom: "Recette" },
+  }));
+  const result = await call("list_crm_agenda", { from: "2026-01-01", to: "2026-12-31", userId: id }, true, { events });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.events.length, events.length);
+  assert.deepEqual(result.body.events.at(-1), { id: "5300", date: "2026-01-01", type: "visite", statut: "effectue",
+    etablissement: "Fiche recette", commercialId: id, commercialNom: "Direction Recette" });
+  assert.ok(!result.calls.some((item) => item.method === "in"));
+  assert.equal(result.calls.filter((item) => item.table === "actions" && item.method === "range").length, 6);
 });

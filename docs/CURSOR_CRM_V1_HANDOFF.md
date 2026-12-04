@@ -104,3 +104,23 @@ Une future validation automatique nécessiterait, pour le client rapproché, une
 5. Tester un transfert de portefeuille : le reel suit l'attribution du mois et la prime reste au beneficiaire historique.
 6. Tester la recherche et la liaison sans changement de statut, d'attribution ou de beneficiaire.
 7. Configurer le secret de planification et activer l'appel quotidien seulement apres validation commune.
+
+### Portefeuille Agence, création et matricule
+
+Ajouter ces trois opérations à la liste **admin** de `crm-pont`. Le serveur agence renseigne `actor: { agencyUserId, prenom, nom }` depuis la session de l’administrateur actif et transmet le secret habituel. Le navigateur fournit uniquement les champs autorisés ci-dessous. Le nom de l’auteur est obligatoire. Conserver le même `requestId` pour la reprise du même appel.
+
+| Opération | Champs en plus de l’enveloppe |
+|---|---|
+| `update_crm_erp_code` | `establishmentId, erpClientCode` (chaîne), `agencyClientId` facultatif pour vérifier la liaison existante |
+| `create_crm_establishment_from_agency` | `agencyClientId, erpClientCode, nom, statut`, `adresse, codePostal, ville, siret` (facultatifs), attribution décrite ci-dessous. Pour `statut: "client"`, préciser `conversionKind: "historique" \| "apporte"` et, pour `apporte`, `manualEvidence` (source de la vérification des douze mois dans l’App Agence). |
+| `set_crm_commercial` | `establishmentId`, `agencyClientId` facultatif pour vérifier la liaison existante et attribution décrite ci-dessous |
+
+Attribution commerciale : `{ commercialId: "uuid", isAgency: false }`. Portefeuille Agence : `{ commercialId: null, isAgency: true }`. Le statut de création est `prospect`, `client` ou `ancien_client`. Une déclaration d’apport créée par le pont est à valider par la direction. Le portefeuille Agence accepte uniquement la conversion en client historique.
+
+Les trois réponses ont la forme `{ client: { id, nom, statut, erp_client_code, agency_client_id, commercial_id, is_agency, prime_status } }`. HTTP 409 indique un conflit (liaison, matricule ou SIRET déjà utilisé), 404 une fiche reliée introuvable et 400 une saisie invalide. La création, la conversion éventuelle et la liaison sont atomiques. L’affectation explicite à Agence retire l’apporteur courant et trace le refus de la déclaration en cours dans l’historique, en préservant les primes déjà confirmées. La correction de matricule modifie uniquement le matricule de la fiche CRM.
+
+`list_linked_clients` ajoute `is_agency` à chaque fiche. `commercial_id: null, is_agency: false` signifie « non attribué ». Les formats de planning et de réels sont inchangés. Le réel conserve l’attribution de la période et les lignes historiques déjà importées.
+
+### Agenda
+
+Le contrat de `list_crm_agenda` est inchangé : `from`, `to` au format AAAA-MM-JJ, `userId` optionnel (`tous` ou UUID CRM) et retour `{ events: [{ id, date, type, statut, etablissement, commercialId, commercialNom }] }`. Le pont lit toutes les pages et trie par date puis identifiant. Aucune pagination supplémentaire côté appelant.

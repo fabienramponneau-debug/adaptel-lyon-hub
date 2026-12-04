@@ -67,6 +67,7 @@ interface Establishment {
   statut: "prospect" | "client" | "ancien_client";
   actif: boolean;
   commercial_id: string | null;
+  is_agency: boolean;
   groupe: ParamValue | null;
   secteur: ParamValue | null;
   activite: ParamValue | null;
@@ -129,6 +130,7 @@ export default function Etablissements() {
   const [quickForm, setQuickForm] = useState<{
     nom: string;
     statut: "prospect" | "client" | "ancien_client";
+    isAgency: boolean;
     groupeId: string;
     secteurId: string;
     activiteId: string;
@@ -137,6 +139,7 @@ export default function Etablissements() {
   }>({
     nom: "",
     statut: "prospect",
+    isAgency: false,
     groupeId: NONE_VALUE,
     secteurId: NONE_VALUE,
     activiteId: NONE_VALUE,
@@ -184,7 +187,7 @@ export default function Etablissements() {
       let query = supabase
         .from("establishments")
         .select(`
-          id, nom, ville, code_postal, statut, actif, commercial_id,
+          id, nom, ville, code_postal, statut, actif, commercial_id, is_agency,
           groupe:groupe_id(valeur),
           secteur:secteur_id(valeur),
           activite:activite_id(valeur)
@@ -297,6 +300,7 @@ export default function Etablissements() {
     setQuickForm({
       nom: "",
       statut: "prospect",
+      isAgency: false,
       groupeId: NONE_VALUE,
       secteurId: NONE_VALUE,
       activiteId: NONE_VALUE,
@@ -386,7 +390,8 @@ export default function Etablissements() {
           quickForm.activiteId === NONE_VALUE ? null : quickForm.activiteId,
         ville: quickForm.ville || null,
         code_postal: quickForm.code_postal || null,
-        commercial_id: userId, // toujours l'utilisateur connecté
+        commercial_id: isAdmin && quickForm.isAgency ? null : userId,
+        is_agency: isAdmin && quickForm.isAgency,
         actif: true,
       } as any)
       .select("id")
@@ -431,9 +436,9 @@ export default function Etablissements() {
 
     let query = supabase
       .from("establishments")
-      .update({ commercial_id: commercialId })
+      .update({ commercial_id: commercialId, is_agency: false })
       .eq("id", id);
-    if (!isAdmin) query = query.is("commercial_id", null);
+    if (!isAdmin) query = query.is("commercial_id", null).eq("is_agency", false);
     const { data, error } = await query.select("id").single();
 
     if (error || !data) {
@@ -879,6 +884,18 @@ export default function Etablissements() {
                   </Select>
                 </div>
 
+                {isAdmin && <div>
+                  <label htmlFor="quick-commercial" className="mb-1 block text-xs font-medium text-gray-700">Commercial attribué</label>
+                  <Select value={quickForm.isAgency ? "agency" : "self"}
+                    onValueChange={(value) => setQuickForm((previous) => ({ ...previous, isAgency: value === "agency" }))}>
+                    <SelectTrigger id="quick-commercial" className="h-9 text-sm"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="self">Mon portefeuille</SelectItem>
+                      <SelectItem value="agency">Agence</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>}
+
                 {/* Groupe */}
                 <div>
                   <label className="text-xs font-medium text-gray-700 mb-1 block">
@@ -1282,6 +1299,7 @@ export default function Etablissements() {
                               } transition-colors`}
                             >
                               {r.nom}
+                              {r.is_agency && <Badge variant="outline" className="ml-2">Agence</Badge>}
                               {!r.actif && (
                                 <Badge
                                   variant="destructive"
@@ -1339,7 +1357,7 @@ export default function Etablissements() {
                                 Voir détails
                               </DropdownMenuItem>
 
-                              {(isAdmin || !r.commercial_id) && portfolioView === "history" &&
+                              {(isAdmin || (!r.commercial_id && !r.is_agency)) && portfolioView === "history" &&
                                 commercialId && (
                                   <DropdownMenuItem
                                     onClick={() =>
