@@ -49,7 +49,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "sonner";
 import { useUserView } from "@/contexts/UserViewContext";
-import { matchesPortfolioSearch, portfolioCommercialId, readPortfolioPages } from "@/lib/portfolio";
+import { portfolioCommercialId, readPortfolioPages } from "@/lib/portfolio";
 import {
   searchCitySuggestions,
   CitySuggestion,
@@ -97,7 +97,8 @@ export default function Etablissements() {
   const commercialId = portfolioCommercialId(selectedUserId);
   const isAdmin = currentRole === "admin";
 
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<Establishment[]>([]);
+  const [browseRows, setBrowseRows] = useState<Establishment[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const loadSequence = useRef(0);
@@ -118,11 +119,16 @@ export default function Etablissements() {
   // Filtres
   const [q, setQ] = useState("");
   const [qDeb, setQDeb] = useState("");
+  const search = qDeb.trim();
   const [fStatut, setFStatut] = useState<StatutFilter>("all");
   const [fGroupe, setFGroupe] = useState("all");
   const [fSecteur, setFSecteur] = useState("all");
   const [fActivite, setFActivite] = useState("all");
   const [fVille, setFVille] = useState("all");
+  const searchGroup = search && fGroupe !== "all" ? fGroupe : null;
+  const searchSector = search && fSecteur !== "all" ? fSecteur : null;
+  const searchActivity = search && fActivite !== "all" ? fActivite : null;
+  const searchCity = search && fVille !== "all" ? fVille : null;
 
   // Création rapide
   const [quickOpen, setQuickOpen] = useState(false);
@@ -174,9 +180,10 @@ export default function Etablissements() {
     if (!loadingUserView) {
       fetchRows();
     }
-    fetchParametrages();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadingUserView, fStatut, portfolioView, selectedUserId]);
+  }, [loadingUserView, fStatut, portfolioView, selectedUserId, search, searchGroup, searchSector, searchActivity, searchCity]);
+
+  useEffect(() => { void fetchParametrages(); }, []);
 
   async function fetchRows() {
     const sequence = ++loadSequence.current;
@@ -209,8 +216,22 @@ export default function Etablissements() {
       return query;
     };
     try {
-      const data = await readPortfolioPages(queryPage);
-      if (sequence === loadSequence.current) setRows(data);
+      if (search) {
+        const { data, error } = await supabase.rpc("search_crm_establishments", {
+          p_query: search, p_active: fStatut !== "archived",
+          p_status: fStatut === "all" || fStatut === "archived" ? null : fStatut,
+          p_commercial_id: commercialId, p_outside_portfolio: portfolioView === "history",
+          p_group: searchGroup, p_sector: searchSector, p_activity: searchActivity, p_city: searchCity,
+        });
+        if (error) throw error;
+        if (sequence === loadSequence.current) setRows(data as unknown as Establishment[]);
+      } else {
+        const data = await readPortfolioPages(queryPage);
+        if (sequence === loadSequence.current) {
+          setRows(data);
+          setBrowseRows(data);
+        }
+      }
     } catch {
       if (sequence === loadSequence.current) {
         setRows([]);
@@ -243,7 +264,7 @@ export default function Etablissements() {
       a = new Set<string>(),
       v = new Set<string>();
 
-    rows.forEach((r: any) => {
+    browseRows.forEach((r) => {
       if (r.groupe?.valeur) g.add(r.groupe.valeur);
       if (r.secteur?.valeur) s.add(r.secteur.valeur);
       if (r.activite?.valeur) a.add(r.activite.valeur);
@@ -258,17 +279,13 @@ export default function Etablissements() {
     };
   })();
 
-  const filtered = rows.filter((r: any) => {
-    const hit = matchesPortfolioSearch(qDeb, [
-      r.nom, r.ville, r.groupe?.valeur, r.secteur?.valeur, r.activite?.valeur,
-    ]);
-
+  const filtered = search ? rows : rows.filter((r) => {
     const g = fGroupe === "all" || r.groupe?.valeur === fGroupe;
     const se = fSecteur === "all" || r.secteur?.valeur === fSecteur;
     const a = fActivite === "all" || r.activite?.valeur === fActivite;
     const v = fVille === "all" || r.ville === fVille;
 
-    return hit && g && se && a && v;
+    return g && se && a && v;
   });
 
   // --- UI handlers ---
@@ -361,7 +378,7 @@ export default function Etablissements() {
     const { data: sessionData } = await supabase.auth.getSession();
     const userId = sessionData.session?.user.id || null;
 
-    const isDuplicate = rows.some(
+    const isDuplicate = browseRows.some(
       (r: any) =>
         r.nom.toLowerCase() === quickForm.nom.trim().toLowerCase() &&
         (r.ville || "").toLowerCase() ===
@@ -610,6 +627,9 @@ export default function Etablissements() {
       {!loading && !loadingUserView && !loadFailed && (
         <StatsCards establishments={filtered} />
       )}
+      {search && !loading && filtered.length === 30 && <p className="text-sm text-slate-600" role="status">
+        Les 30 résultats les plus pertinents sont affichés. Affinez la recherche pour les départager.
+      </p>}
 
       {/* Filtres */}
       <Card className="border border-gray-200 shadow-sm">
@@ -654,7 +674,7 @@ export default function Etablissements() {
                 <Input
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  placeholder="Recherche (nom, ville, groupe, secteur...)"
+                  placeholder="Nom, ville, matricule ERP ou SIRET"
                   className="pl-9 h-9 rounded-md border-gray-300 bg-white text-sm focus:border-blue-300"
                 />
               </div>

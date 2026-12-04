@@ -758,6 +758,21 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      search_crm_establishments: {
+        Args: {
+          p_query: string
+          p_linkable?: boolean
+          p_active?: boolean
+          p_status?: string | null
+          p_commercial_id?: string | null
+          p_outside_portfolio?: boolean
+          p_group?: string | null
+          p_sector?: string | null
+          p_activity?: string | null
+          p_city?: string | null
+        }
+        Returns: Json[]
+      }
       crm_reporting_finance_v1: {
         Args: { p_user_id?: string | null; p_year: number }
         Returns: Json
