@@ -6,6 +6,9 @@ import {
   useState,
   ReactNode,
 } from "react";
+import { useNavigate } from "react-router-dom";
+import { useCrmDialog } from "@/hooks/useCrmDialog";
+import { readEdgeFailure, type ConflictingEstablishment } from "@/lib/edge-failure";
 import { supabase } from "@/integrations/supabase/client";
 import { useUserView } from "@/contexts/UserViewContext";
 import { EstablishmentHeader } from "./EstablishmentHeader";
@@ -118,6 +121,9 @@ export const EstablishmentSheet = ({
   onClose,
   onUpdate,
 }: Props) => {
+  const navigate = useNavigate();
+  const { ask, dialog, isOpen: hasConfirmation } = useCrmDialog();
+  const creating = useRef(false);
   const { currentRole, currentUserId } = useUserView();
   const isAdmin = currentRole === "admin";
   const [model, setModel] = useState<any>(null);
@@ -138,6 +144,7 @@ export const EstablishmentSheet = ({
   const [agencySearching, setAgencySearching] = useState(false);
   const [agencyLinkingId, setAgencyLinkingId] = useState<string | null>(null);
   const [agencyError, setAgencyError] = useState<string | null>(null);
+  const [agencyConflict, setAgencyConflict] = useState<ConflictingEstablishment | null>(null);
   const [externalEditActionId, setExternalEditActionId] =
     useState<string | null>(null);
 
@@ -343,6 +350,7 @@ export const EstablishmentSheet = ({
       setAgencySearch("");
       setAgencyMatches([]);
       setAgencyError(null);
+      setAgencyConflict(null);
     }
   }, [open, establishmentId]);
 
@@ -436,7 +444,7 @@ export const EstablishmentSheet = ({
     return saved;
   }, [onUpdate]);
 
-  const requestClose = useCallback(async () => {
+  const requestClose = useCallback(async (afterClose?: () => void) => {
     if (closing.current || converting) return;
     closing.current = true;
     try {
@@ -444,6 +452,7 @@ export const EstablishmentSheet = ({
         if (!(await flushSave())) return;
       }
       onClose();
+      afterClose?.();
     } finally {
       closing.current = false;
     }
@@ -451,7 +460,7 @@ export const EstablishmentSheet = ({
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") void requestClose(); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !hasConfirmation && !event.defaultPrevented) void requestClose(); };
     const onLeave = (event: BeforeUnloadEvent) => {
       if (!activeSave.current && !Object.keys(pendingPatch.current).length) return;
       event.preventDefault();
@@ -463,7 +472,7 @@ export const EstablishmentSheet = ({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("beforeunload", onLeave);
     };
-  }, [open, requestClose]);
+  }, [open, requestClose, hasConfirmation]);
 
   useEffect(() => {
     setConversion(null);
@@ -628,46 +637,32 @@ export const EstablishmentSheet = ({
       return;
     }
 
-    if (!model.nom || model.nom.trim() === "") {
-      alert("Le nom de l'établissement est obligatoire.");
+    if (!model.nom?.trim()) {
+      void ask({ title: "Nom obligatoire", description: "Renseignez le nom de l’établissement.", notice: true });
       return;
     }
-
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-
-    if (userError || !user) {
-      alert("Votre session a expiré. Veuillez vous reconnecter.");
-      return;
-    }
-
-    const normalizedNom = normalizeText(model.nom);
-    const normalizedVille = normalizeText(model.ville);
-
-    // Doublon strict : même nom + même ville
-    const strictDuplicate = allEstablishments.find((e) => {
-      if (!normalizedNom || !normalizedVille) return false;
-      const n = normalizeText(e.nom);
-      const v = normalizeText(e.ville);
-      return n === normalizedNom && v === normalizedVille;
-    });
-
-    if (strictDuplicate) {
-      const confirmed = window.confirm(
-        `Un établissement existe déjà avec ce nom et cette ville :\n\n` +
-          `"${strictDuplicate.nom}" (${strictDuplicate.ville || "ville non renseignée"}).\n\n` +
-          `Êtes-vous certain de vouloir créer un nouvel établissement ?`
-      );
-      if (!confirmed) {
-        return;
-      }
-    }
-
-    setSaving("saving");
+    if (creating.current) return;
+    creating.current = true;
 
     try {
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user) {
+        void ask({ title: "Session expirée", description: "Reconnectez-vous pour créer cette fiche.", notice: true });
+        return;
+      }
+
+      const normalizedNom = normalizeText(model.nom);
+      const normalizedVille = normalizeText(model.ville);
+      const strictDuplicate = normalizedNom && normalizedVille && allEstablishments.find((entry) =>
+        normalizeText(entry.nom) === normalizedNom && normalizeText(entry.ville) === normalizedVille
+      );
+      if (strictDuplicate && await ask({
+        title: "Établissement similaire",
+        description: `« ${strictDuplicate.nom} » existe déjà à ${strictDuplicate.ville}. Créer quand même une nouvelle fiche ?`,
+        action: "Créer la fiche",
+      }) === null) return;
+
+      setSaving("saving");
       const coords = await geocodeAddress(
         model.adresse || null,
         model.code_postal || null,
@@ -703,17 +698,12 @@ export const EstablishmentSheet = ({
 
       if (error) {
         console.error("Erreur création établissement", error);
-        alert(
-          "Impossible de créer l'établissement.\n\n" +
-            (error.message || "Erreur inconnue.")
-        );
+        void ask({ title: "Création impossible", description: error.message || "Le serveur a refusé la création.", notice: true });
         return;
       }
 
       if (!data) {
-        alert(
-          "Création terminée, mais aucune donnée retournée par le serveur."
-        );
+        void ask({ title: "Fiche non relue", description: "La création est terminée, mais le serveur n’a retourné aucune fiche.", notice: true });
         return;
       }
 
@@ -725,10 +715,9 @@ export const EstablishmentSheet = ({
       onUpdate();
     } catch (err: any) {
       console.error("Exception création établissement", err);
-      alert(
-        "Une erreur inattendue est survenue lors de la création de l'établissement."
-      );
+      void ask({ title: "Création impossible", description: "Une erreur inattendue est survenue.", notice: true });
     } finally {
+      creating.current = false;
       setSaving("idle");
     }
   };
@@ -743,42 +732,61 @@ export const EstablishmentSheet = ({
 
   const searchAgencyClients = async () => {
     const q = (agencySearch || model?.nom || "").trim();
-    if (q.length < 2) return;
+    if (q.length < 2 || agencySearching) return;
     setAgencySearching(true);
     setAgencyError(null);
-    const { data, error } = await supabase.functions.invoke("sync-agency-actuals", {
-      body: { operation: "search_agency_clients", q },
-    });
-    setAgencySearching(false);
-    if (error || data?.error) {
-      setAgencyError(data?.error ?? error?.message ?? "Recherche agence impossible.");
-      return;
+    setAgencyConflict(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("sync-agency-actuals", {
+        body: { operation: "search_agency_clients", q },
+      });
+      if (error || data?.error) {
+        const failure = await readEdgeFailure(error, "Recherche agence impossible.", data);
+        setAgencyError(failure.message);
+        return;
+      }
+      setAgencyMatches(Array.isArray(data?.clients) ? data.clients : []);
+    } catch {
+      setAgencyError("Recherche agence impossible.");
+    } finally {
+      setAgencySearching(false);
     }
-    setAgencyMatches(Array.isArray(data?.clients) ? data.clients : []);
   };
 
   const linkAgencyClient = async (client: any) => {
-    if (!currentEstablishmentId) return;
-    const confirmed = window.confirm(`Rapprocher cette fiche CRM avec « ${client.nom} » (${client.erpClientCode}) ?\n\nCette action ne change ni le commercial attribué ni le bénéficiaire des primes.`);
-    if (!confirmed) return;
+    if (!currentEstablishmentId || agencyLinkingId) return;
+    const answer = await ask({
+      title: "Rapprocher avec l’App Agence",
+      description: `Lier cette fiche CRM à « ${client.nom} » (matricule ${client.erpClientCode}) ?`,
+      action: "Rapprocher",
+    });
+    if (answer === null) return;
     setAgencyLinkingId(client.agencyClientId);
     setAgencyError(null);
-    const { data, error } = await supabase.functions.invoke("sync-agency-actuals", {
-      body: {
-        operation: "link_agency_client",
-        establishmentId: currentEstablishmentId,
-        agencyClientId: client.agencyClientId,
-        erpClientCode: client.erpClientCode,
-      },
-    });
-    setAgencyLinkingId(null);
-    if (error || data?.error) {
-      setAgencyError(data?.error ?? error?.message ?? "Rapprochement impossible.");
-      return;
+    setAgencyConflict(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("sync-agency-actuals", {
+        body: {
+          operation: "link_agency_client",
+          establishmentId: currentEstablishmentId,
+          agencyClientId: client.agencyClientId,
+          erpClientCode: client.erpClientCode,
+        },
+      });
+      if (error || data?.error) {
+        const failure = await readEdgeFailure(error, "Rapprochement impossible.", data);
+        setAgencyError(failure.message);
+        setAgencyConflict(failure.conflict);
+        return;
+      }
+      setModel((current: any) => current ? { ...current, ...data.client } : current);
+      setAgencyMatches([]);
+      onUpdate();
+    } catch {
+      setAgencyError("Rapprochement impossible.");
+    } finally {
+      setAgencyLinkingId(null);
     }
-    setModel((current: any) => current ? { ...current, ...data.client } : current);
-    setAgencyMatches([]);
-    onUpdate();
   };
 
   // Option courante de potentiel (badge)
@@ -811,6 +819,7 @@ export const EstablishmentSheet = ({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end pointer-events-none">
+      {dialog}
       {/* Overlay clicable derrière la fiche */}
       <div className="absolute inset-0" onClick={() => void requestClose()} />
       {/* Fiche client à droite */}
@@ -899,7 +908,11 @@ export const EstablishmentSheet = ({
                     <h3 className="flex items-center gap-2 font-semibold text-slate-900"><Link2 className="h-5 w-5 text-[#840404]" />Rapprochement avec l’app agence</h3>
                     <p className="mt-1 text-sm text-slate-600">Recherchez un client existant par nom ou matricule. Aucun client agence ne sera créé automatiquement.</p>
                     <div className="mt-3 flex gap-2"><Input value={agencySearch} onChange={(event) => setAgencySearch(event.target.value)} placeholder={model.nom || "Nom ou matricule"} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void searchAgencyClients(); } }} /><Button type="button" variant="outline" onClick={() => void searchAgencyClients()} disabled={agencySearching}><Search className="mr-2 h-4 w-4" />{agencySearching ? "Recherche…" : "Rechercher"}</Button></div>
-                    {agencyError && <p className="mt-2 text-sm text-red-700">{agencyError}</p>}
+                    {agencyError && <p role="alert" className="mt-2 text-sm text-red-700">{agencyError}</p>}
+                    {agencyConflict && <Button type="button" variant="outline" size="sm" className="mt-2"
+                      onClick={() => void requestClose(() => navigate(`/etablissements?fiche=${encodeURIComponent(agencyConflict.id)}`))}>
+                      Ouvrir la fiche déjà liée · {agencyConflict.nom}
+                    </Button>}
                     {agencyMatches.length > 0 && <div className="mt-3 space-y-2">{agencyMatches.map((client) => <div key={client.agencyClientId} className="flex items-center justify-between gap-3 rounded-lg border bg-white p-3"><div><p className="font-medium text-slate-900">{client.nom}</p><p className="text-xs text-slate-500">Matricule {client.erpClientCode}{client.ville ? ` · ${client.ville}` : ""}{client.siret ? ` · SIRET ${client.siret}` : ""}</p></div><Button type="button" size="sm" onClick={() => void linkAgencyClient(client)} disabled={agencyLinkingId !== null}>{agencyLinkingId === client.agencyClientId ? "Liaison…" : "Rapprocher"}</Button></div>)}</div>}
                     {!agencySearching && agencySearch && agencyMatches.length === 0 && !agencyError && <p className="mt-2 text-sm text-slate-500">Aucun résultat. La fiche reste simplement non rapprochée.</p>}
                   </div>
@@ -942,10 +955,14 @@ export const EstablishmentSheet = ({
                       <Select
                         disabled={!isAdmin || converting}
                         value={model.is_agency ? "agency" : model.commercial_id || "none"}
-                        onValueChange={(value) => {
+                        onValueChange={async (value) => {
                           const isAgency = value === "agency";
                           if (isAgency && (model.prime_status === "a_valider" || model.prime_status === "validee")
-                            && !window.confirm("Rattacher la fiche à l’Agence et retirer son éligibilité à la prime ? Les primes déjà confirmées sont conservées.")) return;
+                            && await ask({
+                              title: "Rattacher la fiche à l’Agence",
+                              description: "Ce changement retire l’éligibilité à la prime. Les primes déjà confirmées sont conservées.",
+                              action: "Rattacher à l’Agence",
+                            }) === null) return;
                           if (isAgency && conversion) setConversion("historique");
                           onChange({ is_agency: isAgency, commercial_id: value === "none" || isAgency ? null : value });
                         }}

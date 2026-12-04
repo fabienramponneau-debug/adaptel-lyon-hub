@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Car, ChevronRight, Download, FileText, Plus, Receipt, Route, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useCrmDialog } from "@/hooks/useCrmDialog";
 import { useUserView } from "@/contexts/UserViewContext";
 import { expenseReportsService, ExpenseCategory, ExpensePeriod, ExpenseTripLegInput, ExpenseVehicle } from "@/services/expenseReports.service";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +38,7 @@ const today = new Date().toISOString().slice(0, 10);
 const parseFrenchNumber = (value: string) => Number(value.replace(/\s/g, "").replace(",", ".")) || 0;
 
 export default function ExpenseReports() {
+  const { ask, dialog } = useCrmDialog();
   const { currentUserId, currentRole, selectedUserId, selectedUserLabel } = useUserView();
   const managedUserId = currentRole === "admin" ? (selectedUserId === "tous" ? null : selectedUserId) : currentUserId;
   const [year, setYear] = useState(new Date().getFullYear());
@@ -125,7 +127,11 @@ export default function ExpenseReports() {
   const refresh = async () => { await loadBase(); await loadDetails(); };
 
   const submit = async () => {
-    if (!period || !confirm("Transmettre cette période à l'administration ? Elle ne sera plus modifiable pendant le contrôle.")) return;
+    if (!period || await ask({
+      title: "Transmettre la période",
+      description: "La période ne sera plus modifiable pendant le contrôle de l’administration.",
+      action: "Transmettre",
+    }) === null) return;
     try {
       await expenseReportsService.submitPeriod(period.id);
       await refresh();
@@ -135,15 +141,37 @@ export default function ExpenseReports() {
 
   const review = async (status: "correction_required" | "validated" | "closed") => {
     if (!period) return;
-    const reason = status === "correction_required" ? prompt("Motif précis de la correction demandée :")?.trim() : undefined;
+    const reason = status === "correction_required" ? await ask({
+      title: "Demander une correction",
+      description: "Le motif apparaîtra dans le suivi de la période.",
+      field: "Motif précis de la correction", action: "Demander la correction",
+    }) : undefined;
     if (status === "correction_required" && !reason) return;
-    const payroll = status === "closed" ? prompt("Référence du traitement en paie :")?.trim() : undefined;
+    const payroll = status === "closed" ? await ask({
+      title: "Clôturer la période en paie",
+      description: "Renseignez la référence pour tracer le traitement.",
+      field: "Référence de traitement en paie", action: "Clôturer",
+    }) : undefined;
     if (status === "closed" && !payroll) return;
     try {
-      await expenseReportsService.reviewPeriod(period.id, status, reason, payroll);
+      await expenseReportsService.reviewPeriod(period.id, status, reason ?? undefined, payroll ?? undefined);
       await refresh();
       toast.success(status === "validated" ? "Période validée" : status === "closed" ? "Période intégrée en paie" : "Correction demandée");
     } catch (error) { toast.error(error instanceof Error ? error.message : "Décision impossible"); }
+  };
+
+  const removeLine = async (label: string, remove: () => Promise<unknown>) => {
+    if (await ask({
+      title: `Supprimer ${label}`,
+      description: "Cette ligne sera retirée de la note de frais.",
+      action: "Supprimer", destructive: true,
+    }) === null) return;
+    try {
+      await remove();
+      await loadDetails();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Suppression impossible");
+    }
   };
 
   const exportCsv = () => {
@@ -166,6 +194,7 @@ export default function ExpenseReports() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
+      {dialog}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-sm font-medium text-[#840404]">Gestion commerciale</p>
@@ -202,8 +231,8 @@ export default function ExpenseReports() {
 
         <Tabs defaultValue="trips" className="space-y-4">
           <TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="trips">Déplacements</TabsTrigger><TabsTrigger value="expenses">Frais et repas</TabsTrigger><TabsTrigger value="vehicles">Véhicules</TabsTrigger>{currentRole === "admin" && <TabsTrigger value="rates">Barème IK</TabsTrigger>}<TabsTrigger value="history">Historique</TabsTrigger></TabsList>
-          <TabsContent value="trips"><Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>Déplacements du mois</CardTitle><p className="mt-1 text-sm text-slate-500">Plusieurs visites et étapes peuvent être regroupées dans une même journée.</p></div>{editable && <Button onClick={() => setTripOpen(true)}><Plus className="mr-2 h-4 w-4" />Ajouter</Button>}</CardHeader><CardContent className="space-y-3">{details.trips.length === 0 ? <Empty text="Aucun déplacement déclaré." /> : details.trips.map((trip) => <div key={trip.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><span className="font-semibold">{new Date(`${trip.travel_date}T12:00:00`).toLocaleDateString("fr-FR")}</span><Badge variant="outline">{number.format(trip.total_km)} km</Badge></div><p className="mt-1 text-sm text-slate-700">{trip.start_location} <ChevronRight className="inline h-3 w-3" /> {trip.final_destination}{trip.return_location ? ` → ${trip.return_location}` : ""}</p><p className="text-xs text-slate-500">{trip.purpose.replaceAll("_", " ")}{trip.contact_name ? ` · ${trip.contact_name}` : ""}</p></div>{editable && <Button size="icon" variant="ghost" onClick={async () => { if (confirm("Supprimer ce déplacement ?")) { await expenseReportsService.deleteTrip(trip.id); await loadDetails(); } }}><Trash2 className="h-4 w-4 text-red-600" /></Button>}</div>)}</CardContent></Card></TabsContent>
-          <TabsContent value="expenses"><Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>Frais annexes et repas</CardTitle><p className="mt-1 text-sm text-slate-500">Les justificatifs restent privés et accessibles uniquement aux personnes autorisées.</p></div>{editable && <Button onClick={() => setExpenseOpen(true)}><Plus className="mr-2 h-4 w-4" />Ajouter</Button>}</CardHeader><CardContent className="space-y-3">{details.items.length === 0 ? <Empty text="Aucun frais enregistré." /> : details.items.map((item) => <div key={item.id} className="flex items-center justify-between rounded-xl border p-4"><div><p className="font-semibold">{item.expense_categories?.label ?? "Frais"} · {currency.format(item.amount)}</p><p className="text-sm text-slate-600">{item.description}</p><p className="text-xs text-slate-500">{new Date(`${item.expense_date}T12:00:00`).toLocaleDateString("fr-FR")}{item.receipt_name ? ` · Justificatif : ${item.receipt_name}` : " · Sans justificatif"}</p></div><div className="flex gap-1">{item.receipt_path && <Button variant="ghost" size="sm" onClick={async () => window.open(await expenseReportsService.getReceiptUrl(item.receipt_path), "_blank", "noopener,noreferrer")}>Voir</Button>}{editable && <Button size="icon" variant="ghost" onClick={async () => { if (confirm("Supprimer ce frais ?")) { await expenseReportsService.deleteExpense(item.id, item.receipt_path); await loadDetails(); } }}><Trash2 className="h-4 w-4 text-red-600" /></Button>}</div></div>)}</CardContent></Card></TabsContent>
+          <TabsContent value="trips"><Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>Déplacements du mois</CardTitle><p className="mt-1 text-sm text-slate-500">Plusieurs visites et étapes peuvent être regroupées dans une même journée.</p></div>{editable && <Button onClick={() => setTripOpen(true)}><Plus className="mr-2 h-4 w-4" />Ajouter</Button>}</CardHeader><CardContent className="space-y-3">{details.trips.length === 0 ? <Empty text="Aucun déplacement déclaré." /> : details.trips.map((trip) => <div key={trip.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><span className="font-semibold">{new Date(`${trip.travel_date}T12:00:00`).toLocaleDateString("fr-FR")}</span><Badge variant="outline">{number.format(trip.total_km)} km</Badge></div><p className="mt-1 text-sm text-slate-700">{trip.start_location} <ChevronRight className="inline h-3 w-3" /> {trip.final_destination}{trip.return_location ? ` → ${trip.return_location}` : ""}</p><p className="text-xs text-slate-500">{trip.purpose.replaceAll("_", " ")}{trip.contact_name ? ` · ${trip.contact_name}` : ""}</p></div>{editable && <Button size="icon" variant="ghost" aria-label="Supprimer le déplacement" onClick={() => void removeLine("ce déplacement", () => expenseReportsService.deleteTrip(trip.id))}><Trash2 className="h-4 w-4 text-red-600" /></Button>}</div>)}</CardContent></Card></TabsContent>
+          <TabsContent value="expenses"><Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>Frais annexes et repas</CardTitle><p className="mt-1 text-sm text-slate-500">Les justificatifs restent privés et accessibles uniquement aux personnes autorisées.</p></div>{editable && <Button onClick={() => setExpenseOpen(true)}><Plus className="mr-2 h-4 w-4" />Ajouter</Button>}</CardHeader><CardContent className="space-y-3">{details.items.length === 0 ? <Empty text="Aucun frais enregistré." /> : details.items.map((item) => <div key={item.id} className="flex items-center justify-between rounded-xl border p-4"><div><p className="font-semibold">{item.expense_categories?.label ?? "Frais"} · {currency.format(item.amount)}</p><p className="text-sm text-slate-600">{item.description}</p><p className="text-xs text-slate-500">{new Date(`${item.expense_date}T12:00:00`).toLocaleDateString("fr-FR")}{item.receipt_name ? ` · Justificatif : ${item.receipt_name}` : " · Sans justificatif"}</p></div><div className="flex gap-1">{item.receipt_path && <Button variant="ghost" size="sm" onClick={async () => window.open(await expenseReportsService.getReceiptUrl(item.receipt_path), "_blank", "noopener,noreferrer")}>Voir</Button>}{editable && <Button size="icon" variant="ghost" aria-label="Supprimer le frais" onClick={() => void removeLine("ce frais", () => expenseReportsService.deleteExpense(item.id, item.receipt_path))}><Trash2 className="h-4 w-4 text-red-600" /></Button>}</div></div>)}</CardContent></Card></TabsContent>
           <TabsContent value="vehicles"><Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>Véhicules et historique</CardTitle><p className="mt-1 text-sm text-slate-500">Aucun véhicule n’est obligatoire. Les locations ne déclenchent jamais d’indemnité kilométrique.</p></div><Button onClick={() => setVehicleOpen(true)}><Plus className="mr-2 h-4 w-4" />Ajouter</Button></CardHeader><CardContent className="grid gap-3 md:grid-cols-2">{vehicles.length === 0 ? <Empty text="Aucun véhicule renseigné." /> : vehicles.map((vehicle) => <div key={vehicle.id} className="rounded-xl border p-4"><div className="flex items-start justify-between"><div><p className="font-semibold">{vehicle.label}</p><p className="text-sm text-slate-500">{vehicle.registration || "Sans immatriculation"} · {vehicle.fiscal_power ? `${vehicle.fiscal_power} CV` : "Puissance non renseignée"}</p></div><Badge variant={vehicle.mileage_eligible ? "default" : "secondary"}>{vehicle.mileage_eligible ? "IK actif" : "Sans IK"}</Badge></div><p className="mt-3 text-xs text-slate-500">Depuis le {new Date(`${vehicle.valid_from}T12:00:00`).toLocaleDateString("fr-FR")}{vehicle.valid_to ? ` jusqu’au ${new Date(`${vehicle.valid_to}T12:00:00`).toLocaleDateString("fr-FR")}` : ""}</p></div>)}</CardContent></Card></TabsContent>
           {currentRole === "admin" && <TabsContent value="rates"><MileageRatesManager year={year} /></TabsContent>}
           <TabsContent value="history"><Card><CardHeader><CardTitle>Historique de validation</CardTitle></CardHeader><CardContent className="space-y-3">{details.adjustments.map((entry) => <div key={entry.id} className="flex items-start gap-3 rounded-lg bg-amber-50 p-3"><div className="mt-1 h-2 w-2 rounded-full bg-amber-600" /><div><p className="text-sm font-medium">Ajustement administratif · {entry.amount_delta ? currency.format(entry.amount_delta) : ""}{entry.kilometers_delta ? ` · ${number.format(entry.kilometers_delta)} km` : ""}</p><p className="text-xs text-slate-600">{new Date(entry.created_at).toLocaleString("fr-FR")} · {entry.reason}</p></div></div>)}{details.history.map((entry) => <div key={entry.id} className="flex items-start gap-3 border-b pb-3 last:border-0"><div className="mt-1 h-2 w-2 rounded-full bg-[#840404]" /><div><p className="text-sm font-medium">{entry.from_status ? `${statusLabels[entry.from_status]} → ` : "Création · "}{statusLabels[entry.to_status]}</p><p className="text-xs text-slate-500">{new Date(entry.created_at).toLocaleString("fr-FR")}{entry.reason ? ` · ${entry.reason}` : ""}</p></div></div>)}</CardContent></Card></TabsContent>
