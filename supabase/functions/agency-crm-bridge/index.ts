@@ -104,7 +104,7 @@ Deno.serve(async (request) => {
       journalId = journal.id;
     }
 
-    if (["update_crm_erp_code", "create_crm_establishment_from_agency", "set_crm_commercial"].includes(operation)) {
+    if (["update_crm_erp_code", "create_crm_establishment_from_agency", "set_crm_commercial", "update_crm_establishment_profile"].includes(operation)) {
       if (!actorName) return await respond({ error: "Nom de l’auteur agence obligatoire." }, 400);
       if (operation !== "create_crm_establishment_from_agency" && !validUuid(clean(body.establishmentId))) {
         return await respond({ error: "Identifiant de fiche CRM invalide." }, 400);
@@ -118,6 +118,39 @@ Deno.serve(async (request) => {
       if (["22023", "22P02", "P0001"].includes(error?.code)) return await respond({ error: error.message }, 400);
       if (error) throw error;
       return json({ client: data });
+    }
+
+    if (operation === "list_crm_reference_values") {
+      const { data, error } = await admin.from("parametrages").select("id, categorie, valeur")
+        .in("categorie", ["activite", "secteur", "groupe"]).order("valeur").order("id");
+      if (error) throw error;
+      const keys = { activite: "activities", secteur: "sectors", groupe: "groups" };
+      const values = { activities: [], sectors: [], groups: [] };
+      for (const row of data ?? []) values[keys[row.categorie]].push({ id: row.id, valeur: row.valeur });
+      return await respond(values);
+    }
+
+    if (operation === "list_crm_duplicates") {
+      const { data, error } = await admin.rpc("list_crm_duplicate_groups");
+      if (error) throw error;
+      return await respond({ groups: data ?? [] });
+    }
+
+    if (operation === "merge_crm_establishments") {
+      const keepId = clean(body?.keepId);
+      const absorbId = clean(body?.absorbId);
+      if (!actorName || !validUuid(keepId) || !validUuid(absorbId) || keepId === absorbId || body?.confirmed !== true) {
+        return await respond({ error: "Deux fiches distinctes, la confirmation et le nom de l’auteur sont obligatoires." }, 400);
+      }
+      const { data, error } = await admin.rpc("merge_crm_establishments", {
+        p_request_id: requestId, p_keep_id: keepId, p_absorb_id: absorbId, p_confirmed: true,
+      });
+      if (error?.code === "P0004" || error?.code === "23505") return await respond({ error: error.message }, 409);
+      if (error?.code === "P0002") return await respond({ error: error.message }, 404);
+      if (error?.code === "42501") return await respond({ error: error.message }, 403);
+      if (error?.code === "22023") return await respond({ error: error.message }, 400);
+      if (error) throw error;
+      return json(data);
     }
 
     if (operation === "link_client") {
@@ -157,34 +190,31 @@ Deno.serve(async (request) => {
     }
 
     if (operation === "list_linkable_crm_prospects") {
-      // Tous les établissements actifs non reliés, y compris le statut « client » :
-      // une fiche déjà classée client dans le CRM peut ne pas encore avoir de lien agence.
-      // Le statut commercial et l'attribution ne sont pas modifiés par cette lecture.
-      const search = clean(body?.search).replace(/[%_\\]/g, "").slice(0, 80);
-      if (search.length < 2) return await respond({ prospects: [] });
-      const { data, error } = await admin
-        .from("establishments")
-        .select("id, nom, adresse, code_postal, ville, siret, statut, erp_client_code, commercial_id, created_at")
-        .in("statut", ["prospect", "ancien_client", "client"])
-        .eq("actif", true)
-        .is("agency_client_id", null)
-        .ilike("nom", `%${search}%`)
-        .order("nom")
-        .limit(30);
+      const search = clean(body?.search).slice(0, 120);
+      if (!search) return await respond({ prospects: [] });
+      const { data, error } = await admin.rpc("search_crm_establishments", { p_query: search, p_linkable: true });
       if (error) throw error;
-      return await respond({ prospects: data ?? [] });
+      const prospects = (data ?? []).map(({ id, nom, adresse, code_postal, ville, siret, statut, erp_client_code, commercial_id, created_at }) =>
+        ({ id, nom, adresse, code_postal, ville, siret, statut, erp_client_code, commercial_id, created_at }));
+      return await respond({ prospects });
     }
 
     if (operation === "list_linked_clients") {
       const agencyClientId = clean(body?.agencyClientId);
-      let query = admin
-        .from("establishments")
-        .select("id, nom, statut, agency_client_id, erp_client_code, commercial_id, is_agency, client_triggered_by, client_triggered_at")
-        .not("agency_client_id", "is", null);
-      if (agencyClientId) query = query.eq("agency_client_id", agencyClientId);
-      const { data, error } = await query.order("nom");
-      if (error) throw error;
-      return await respond({ clients: data ?? [] });
+      const pageSize = 1000;
+      const clients = [];
+      for (let offset = 0; ; offset += pageSize) {
+        let query = admin.from("establishments")
+          .select("id, nom, statut, agency_client_id, erp_client_code, commercial_id, is_agency, client_triggered_by, client_triggered_at, activite_id, secteur_id, groupe_id, actif")
+          .not("agency_client_id", "is", null);
+        if (agencyClientId) query = query.eq("agency_client_id", agencyClientId);
+        if (body?.incompleteOnly === true) query = query.or("activite_id.is.null,secteur_id.is.null");
+        const { data, error } = await query.order("nom").order("id").range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        for (const row of data ?? []) clients.push({ ...row, needs_profile_completion: !row.activite_id || !row.secteur_id });
+        if ((data?.length ?? 0) < pageSize) break;
+      }
+      return await respond({ clients });
     }
 
     if (operation === "list_unlinked_clients") {

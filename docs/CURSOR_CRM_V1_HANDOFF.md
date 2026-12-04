@@ -112,15 +112,32 @@ Ajouter ces trois opérations à la liste **admin** de `crm-pont`. Le serveur ag
 | Opération | Champs en plus de l’enveloppe |
 |---|---|
 | `update_crm_erp_code` | `establishmentId, erpClientCode` (chaîne), `agencyClientId` facultatif pour vérifier la liaison existante |
-| `create_crm_establishment_from_agency` | `agencyClientId, erpClientCode, nom, statut`, `adresse, codePostal, ville, siret` (facultatifs), attribution décrite ci-dessous. Pour `statut: "client"`, préciser `conversionKind: "historique" \| "apporte"` et, pour `apporte`, `manualEvidence` (source de la vérification des douze mois dans l’App Agence). |
+| `create_crm_establishment_from_agency` | `agencyClientId, erpClientCode, nom, statut, activityId, sectorId`, `adresse, codePostal, ville, siret, groupId` (facultatifs), attribution décrite ci-dessous. Pour `statut: "client"`, préciser `conversionKind: "historique" \| "apporte"` et, pour `apporte`, `manualEvidence` (source de la vérification des douze mois dans l’App Agence). |
 | `set_crm_commercial` | `establishmentId`, `agencyClientId` facultatif pour vérifier la liaison existante et attribution décrite ci-dessous |
 
 Attribution commerciale : `{ commercialId: "uuid", isAgency: false }`. Portefeuille Agence : `{ commercialId: null, isAgency: true }`. Le statut de création est `prospect`, `client` ou `ancien_client`. Une déclaration d’apport créée par le pont est à valider par la direction. Le portefeuille Agence accepte uniquement la conversion en client historique.
 
-Les trois réponses ont la forme `{ client: { id, nom, statut, erp_client_code, agency_client_id, commercial_id, is_agency, prime_status } }`. HTTP 409 indique un conflit (liaison, matricule ou SIRET déjà utilisé), 404 une fiche reliée introuvable et 400 une saisie invalide. La création, la conversion éventuelle et la liaison sont atomiques. L’affectation explicite à Agence retire l’apporteur courant et trace le refus de la déclaration en cours dans l’historique, en préservant les primes déjà confirmées. La correction de matricule modifie uniquement le matricule de la fiche CRM.
+Les trois réponses ont la forme `{ client: { id, nom, statut, erp_client_code, agency_client_id, commercial_id, is_agency, prime_status, activite_id, secteur_id, groupe_id } }`. HTTP 409 indique un conflit (liaison, matricule ou SIRET déjà utilisé), 404 une fiche reliée introuvable et 400 une saisie invalide. La création, la conversion éventuelle et la liaison sont atomiques. L’affectation explicite à Agence retire l’apporteur courant et trace le refus de la déclaration en cours dans l’historique, en préservant les primes déjà confirmées. La correction de matricule modifie uniquement le matricule de la fiche CRM.
 
 `list_linked_clients` ajoute `is_agency` à chaque fiche. `commercial_id: null, is_agency: false` signifie « non attribué ». Les formats de planning et de réels sont inchangés. Le réel conserve l’attribution de la période et les lignes historiques déjà importées.
 
 ### Agenda
 
 Le contrat de `list_crm_agenda` est inchangé : `from`, `to` au format AAAA-MM-JJ, `userId` optionnel (`tous` ou UUID CRM) et retour `{ events: [{ id, date, type, statut, etablissement, commercialId, commercialNom }] }`. Le pont lit toutes les pages et trie par date puis identifiant. Aucune pagination supplémentaire côté appelant.
+
+### Recherche, doublons et profil des fiches
+
+`list_linkable_crm_prospects` conserve sa réponse `{ prospects }` et son périmètre des fiches actives sans liaison. Le champ `search` compare chaque mot au nom, à la ville, au matricule ERP et au SIRET, indépendamment de l’ordre, de la casse, des accents et des séparateurs. Résultat par pertinence, 30 fiches maximum.
+
+Ajouter les opérations suivantes à la liste **admin** de `crm-pont`. Conserver le secret serveur et l’enveloppe `requestId` / `actor` habituelle. Le nom de l’auteur est requis pour les mutations. Les lectures ne modifient aucune fiche.
+
+| Opération | Champs en plus de l’enveloppe | Réponse |
+|---|---|---|
+| `list_crm_duplicates` | Aucun | `{ groups: [{ groupId, clients }] }`. Chaque fiche inclut son identité, la liaison, `statut, commercial_id, commercial_nom, is_agency, actions_count, contacts_count, actuals_count, erp_actuals_count`. |
+| `merge_crm_establishments` | `keepId, absorbId, confirmed: true`, après confirmation à l’écran | `{ keptId, absorbedId, archived, agencyLinkTransferred, actionsMoved, contactsMoved, forecastsMoved, historyMoved, forecastHistoryMoved, previousAgencyClientId, previousErpClientCode }`. |
+| `list_crm_reference_values` | Aucun | `{ activities, sectors, groups }`, chaque entrée sous la forme `{ id, valeur }`. Les trois listes proviennent du paramétrage CRM. |
+| `update_crm_establishment_profile` | `establishmentId, activityId, sectorId, groupId`. `agencyClientId` facultatif pour vérifier la liaison. | `{ client }`, avec `activite_id, secteur_id, groupe_id`. Un champ omis conserve sa valeur. `groupId: null` retire le groupe. L’activité et le secteur restent obligatoires. |
+
+`create_crm_establishment_from_agency` exige maintenant `activityId` et `sectorId`. `groupId` reste facultatif. Utiliser uniquement les UUID du référentiel de leur catégorie. `list_linked_clients` ajoute `activite_id, secteur_id, groupe_id, actif, needs_profile_completion`. Passer `incompleteOnly: true` pour limiter la réponse aux fiches liées auxquelles il manque l’activité ou le secteur.
+
+La liste des doublons regroupe les fiches actives de même nom normalisé, celles partageant un SIRET ou un matricule et les noms dont la similarité trigramme atteint 0,84 (au moins dix caractères et au plus cinq caractères d’écart de longueur). Une fiche ne figure que dans un groupe. La fusion transfère les actions, contacts, prévisions et leurs historiques concernés. Elle archive la fiche absorbée et conserve son historique d’attribution et de conversion ainsi que tout réel manuel sur sa fiche d’origine. Une liaison agence unique peut suivre la fiche conservée. Le journal enregistre les deux identifiants, les compteurs et l’auteur. HTTP 409 indique deux liaisons incompatibles, un réel ERP ou dossier de prime sur la fiche absorbée, ou un conflit de matricule ou de prévision mensuelle. La fusion ne recalcule aucune donnée financière.

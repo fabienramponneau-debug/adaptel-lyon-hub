@@ -15,6 +15,7 @@ declare
   period text := '2098-01';
   user_agency_id uuid := gen_random_uuid();
   payload jsonb;
+  profile_fields jsonb;
 begin
   select id into strict admin_id from public.profiles where actif and role='admin' order by id limit 1;
   select id into strict rep from public.profiles where actif and role='commercial' order by id limit 1;
@@ -23,13 +24,15 @@ begin
   if (select count(*) from public.performances_clients where period_code='2026-10' and statut_cloture='confirme')<>30 then
     raise exception 'Les 30 réels confirmés d’octobre sont attendus.';
   end if;
+  select jsonb_build_object('activityId',(select id from public.parametrages where categorie='activite' order by id limit 1),
+    'sectorId',(select id from public.parametrages where categorie='secteur' order by id limit 1)) into profile_fields;
   set local role service_role;
   request_id := gen_random_uuid();
   insert into public.agency_bridge_journal (request_id,direction,operation,actor_agency_user_id,actor_name)
     values(request_id,'agence_vers_crm','create_crm_establishment_from_agency',actor,'Direction recette');
   result := public.crm_manage_linked_establishment(request_id,'create_crm_establishment_from_agency',jsonb_build_object(
     'agencyClientId',agency_fixture_id,'erpClientCode',code,'nom','Recette portefeuille Agence',
-    'statut','client','conversionKind','historique','isAgency',true));
+    'statut','client','conversionKind','historique','isAgency',true) || profile_fields);
   scope_id := (result->>'id')::uuid;
   if not exists(select 1 from public.establishments where id=scope_id and is_agency and commercial_id is null
     and statut='client' and agency_client_id=agency_fixture_id::text and client_triggered_by is null and prime_status='historique'
@@ -41,7 +44,7 @@ begin
   insert into public.agency_bridge_journal (request_id,direction,operation,actor_agency_user_id,actor_name)
     values(request_id,'agence_vers_crm','create_crm_establishment_from_agency',actor,'Direction recette');
   payload := jsonb_build_object('agencyClientId',rep_fixture_id,'erpClientCode',code,'nom','Recette attribution',
-    'statut','client','conversionKind','apporte','commercialId',rep,'manualEvidence','Contrôle fictif recette des douze mois');
+    'statut','client','conversionKind','apporte','commercialId',rep,'manualEvidence','Contrôle fictif recette des douze mois') || profile_fields;
   begin
     perform public.crm_manage_linked_establishment(request_id,'create_crm_establishment_from_agency',payload);
     raise exception 'Création avec matricule dupliqué autorisée.';

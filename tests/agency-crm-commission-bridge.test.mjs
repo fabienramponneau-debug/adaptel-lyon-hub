@@ -22,7 +22,7 @@ async function call(operation, fields = {}, withSecret = true, options = {}) {
     createClient: () => ({
       rpc: async (name, args) => {
         calls.push({ name, args });
-        return { data: { primeStatus: "validee", decidedAt: declaredAt }, error: options.rpcError ?? null };
+        return { data: options.rpcData ?? { primeStatus: "validee", decidedAt: declaredAt }, error: options.rpcError ?? null };
       },
       from(table) {
         let data = {
@@ -31,10 +31,11 @@ async function call(operation, fields = {}, withSecret = true, options = {}) {
           objectifs_actions: [{ action_type: "visite", objectif: 4 }, { action_type: "visite", objectif: 2 }],
           previsions_clients: [{ id, client: { agency_client_id: id, nom: "Client recette" }, chiffre_affaires_estime_planning: 0, planning_synced_at: declaredAt }],
           actions: options.events ?? [],
+          parametrages: [{ id, categorie: "activite", valeur: "Hôtel" }],
           establishments: options.establishment ?? [{ id, nom: "Client recette", client_triggered_by: id, prime_declared_at: declaredAt, client_conversion_history: [] }],
         }[table];
         const query = { then: (resolve, reject) => Promise.resolve({ data, error: null }).then(resolve, reject) };
-        for (const method of ["select", "eq", "in", "not", "range", "order", "maybeSingle", "single", "update", "insert", "upsert"]) {
+        for (const method of ["select", "eq", "in", "not", "or", "range", "order", "maybeSingle", "single", "update", "insert", "upsert"]) {
           query[method] = (...args) => { calls.push({ table, method, args }); return query; };
         }
         if (table === "actions") {
@@ -58,7 +59,7 @@ async function call(operation, fields = {}, withSecret = true, options = {}) {
 }
 
 test("les nouvelles opérations du pont sont interdites sans secret et n’écrivent rien", async () => {
-  for (const operation of ["get_crm_agency_objective", "set_crm_agency_objective", "get_crm_action_objectives", "set_crm_action_objectives", "list_pending_crm_commissions", "review_crm_commission", "list_crm_planning_estimates", "update_crm_erp_code", "create_crm_establishment_from_agency", "set_crm_commercial"]) {
+  for (const operation of ["get_crm_agency_objective", "set_crm_agency_objective", "get_crm_action_objectives", "set_crm_action_objectives", "list_pending_crm_commissions", "review_crm_commission", "list_crm_planning_estimates", "update_crm_erp_code", "create_crm_establishment_from_agency", "set_crm_commercial", "list_crm_duplicates", "merge_crm_establishments", "list_crm_reference_values", "update_crm_establishment_profile"]) {
     const result = await call(operation, {}, false);
     assert.equal(result.status, 401);
     assert.equal(result.calls.length, 0);
@@ -146,4 +147,38 @@ test("l’agenda pagine au-delà de 5000 actions et conserve la forme des évén
     etablissement: "Fiche recette", commercialId: id, commercialNom: "Direction Recette" });
   assert.ok(!result.calls.some((item) => item.method === "in"));
   assert.equal(result.calls.filter((item) => item.table === "actions" && item.method === "range").length, 6);
+});
+
+test("la recherche du pont délègue sa pertinence à SQL et conserve le format historique", async () => {
+  const search = "hotel saint genis";
+  const result = await call("list_linkable_crm_prospects", { search }, true, {
+    rpcData: [{ id, nom: "Hôtel Saint-Genis", acte: false, is_agency: false }],
+  });
+  assert.equal(result.body.prospects[0].nom, "Hôtel Saint-Genis");
+  assert.deepEqual(Object.keys(result.body.prospects[0]), ["id", "nom"]);
+  const lookup = result.calls.find((item) => item.name === "search_crm_establishments");
+  assert.equal(lookup.args.p_query, search);
+  assert.equal(lookup.args.p_linkable, true);
+});
+
+test("le pont expose les références et les fiches liées à compléter", async () => {
+  const references = await call("list_crm_reference_values");
+  assert.deepEqual(references.body, { activities: [{ id, valeur: "Hôtel" }], sectors: [], groups: [] });
+  const result = await call("list_linked_clients", { incompleteOnly: true }, true, {
+    establishment: [{ id, activite_id: null, secteur_id: id }],
+  });
+  assert.equal(result.body.clients[0].needs_profile_completion, true);
+  assert.ok(result.calls.some((item) => item.method === "or" && item.args[0] === "activite_id.is.null,secteur_id.is.null"));
+});
+
+test("le pont refuse une fusion sans confirmation et traduit un conflit métier", async () => {
+  const fields = { keepId: id, absorbId: actor.agencyUserId };
+  const withoutConfirmation = await call("merge_crm_establishments", fields);
+  assert.equal(withoutConfirmation.status, 400);
+  assert.ok(!withoutConfirmation.calls.some((item) => item.name));
+  const result = await call("merge_crm_establishments", { ...fields, confirmed: true }, true, {
+    rpcError: { code: "P0004", message: "Client agence différent" },
+  });
+  assert.equal(result.status, 409);
+  assert.equal(result.calls.find((item) => item.name === "merge_crm_establishments").args.p_keep_id, id);
 });

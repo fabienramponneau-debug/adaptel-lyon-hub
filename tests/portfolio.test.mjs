@@ -7,7 +7,7 @@ const source = readFileSync(new URL("../src/lib/portfolio.ts", import.meta.url),
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 });
-const { portfolioCommercialId, matchesPortfolioSearch, readPortfolioPages } =
+const { portfolioCommercialId, readPortfolioPages } =
   await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 
 test("la vue globale ne fournit aucun identifiant commercial", () => {
@@ -16,17 +16,14 @@ test("la vue globale ne fournit aucun identifiant commercial", () => {
   assert.equal(portfolioCommercialId("4c13a25e-6108-4987-a17a-3aae9494be33"), "4c13a25e-6108-4987-a17a-3aae9494be33");
 });
 
-test("la recherche retrouve Part Dieu avec un trait d’union ou des espaces", () => {
-  const fields = ["Courtepaille Part Dieu", "Lyon", null];
-  assert.equal(matchesPortfolioSearch(" Courtepaille Part-Dieu ", fields), true);
-  assert.equal(matchesPortfolioSearch("PART–DIEU", fields), true);
-  assert.equal(matchesPortfolioSearch("part   dieu", fields), true);
-  assert.equal(matchesPortfolioSearch("lyon", fields), true);
-  assert.equal(matchesPortfolioSearch("part ouest", fields), false);
-  assert.equal(matchesPortfolioSearch("ecole", ["École"]), true);
+test("la recherche du portefeuille interroge le moteur SQL avec les filtres", () => {
+  const page = readFileSync(new URL("../src/pages/Etablissements.tsx", import.meta.url), "utf8");
+  assert.match(page, /supabase.rpc\("search_crm_establishments",/);
+  assert.match(page, /p_query: search, p_active:/);
+  assert.match(page, /p_group: searchGroup, p_sector: searchSector, p_activity: searchActivity, p_city: searchCity/);
 });
 
-test("les pages au-delà de 1 000 lignes alimentent la recherche et le total", async () => {
+test("les pages au-delà de 1 000 lignes alimentent le portefeuille non recherché", async () => {
   const all = Array.from({ length: 1141 }, (_, id) => ({ id, nom: `Fiche ${id}` }));
   all[1080].nom = "Courtepaille Part Dieu";
   const requested = [];
@@ -36,7 +33,7 @@ test("les pages au-delà de 1 000 lignes alimentent la recherche et le total", a
   });
   assert.deepEqual(requested, [[0, 499], [500, 999], [1000, 1499]]);
   assert.equal(rows.length, 1141);
-  assert.deepEqual(rows.filter(({ nom }) => matchesPortfolioSearch("Part-Dieu", [nom])).map(({ id }) => id), [1080]);
+  assert.equal(rows[1080].nom, "Courtepaille Part Dieu");
 });
 
 test("une erreur de pagination n’est pas présentée comme un total partiel", async () => {
