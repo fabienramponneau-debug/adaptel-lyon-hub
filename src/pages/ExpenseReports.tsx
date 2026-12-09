@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { PageHeader, underlineTabList, underlineTabTrigger } from "@/components/PageHeader";
 
 const currency = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const number = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
@@ -27,10 +28,10 @@ const statusLabels: Record<string, string> = {
 };
 const statusStyles: Record<string, string> = {
   draft: "bg-slate-100 text-slate-700",
-  submitted: "bg-blue-100 text-blue-700",
-  correction_required: "bg-amber-100 text-amber-800",
-  validated: "bg-emerald-100 text-emerald-700",
-  closed: "bg-violet-100 text-violet-700",
+  submitted: "border border-slate-200 bg-white text-slate-700",
+  correction_required: "border border-slate-300 bg-slate-50 text-slate-800",
+  validated: "border border-slate-200 bg-white text-slate-800",
+  closed: "border border-slate-200 bg-slate-100 text-slate-600",
 };
 const todayPeriod = new Date().toISOString().slice(0, 7);
 const today = new Date().toISOString().slice(0, 10);
@@ -196,11 +197,10 @@ export default function ExpenseReports() {
     <div className="mx-auto max-w-7xl space-y-6">
       {dialog}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="text-sm font-medium text-[#840404]">Gestion commerciale</p>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-950">Notes de frais</h1>
-          <p className="mt-1 text-sm text-slate-500">Déplacements, justificatifs et suivi mensuel de {currentRole === "admin" ? selectedUserLabel : "ton activité"}.</p>
-        </div>
+        <PageHeader
+          title="Notes de frais"
+          subtitle={`Déplacements, justificatifs et suivi mensuel de ${currentRole === "admin" ? selectedUserLabel : "votre activité"}.`}
+        />
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1"><Label>Année</Label><Input className="w-28" type="number" min={2020} max={2100} value={year} onChange={(event) => setYear(Number(event.target.value) || new Date().getFullYear())} /></div>
           {periods.length > 0 && <div className="space-y-1"><Label>Mois</Label><Select value={period?.id ?? ""} onValueChange={(id) => setPeriod(periods.find((item) => item.id === id) ?? null)}><SelectTrigger className="w-56"><SelectValue /></SelectTrigger><SelectContent>{periods.map((item) => <SelectItem key={item.id} value={item.id}>{monthLabel.format(new Date(`${item.period_code}-01T12:00:00`))} · {statusLabels[item.status]}</SelectItem>)}</SelectContent></Select></div>}
@@ -230,7 +230,7 @@ export default function ExpenseReports() {
         </div>
 
         <Tabs defaultValue="trips" className="space-y-4">
-          <TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="trips">Déplacements</TabsTrigger><TabsTrigger value="expenses">Frais et repas</TabsTrigger><TabsTrigger value="vehicles">Véhicules</TabsTrigger>{currentRole === "admin" && <TabsTrigger value="rates">Barème IK</TabsTrigger>}<TabsTrigger value="history">Historique</TabsTrigger></TabsList>
+          <TabsList className={underlineTabList}><TabsTrigger className={underlineTabTrigger} value="trips">Déplacements</TabsTrigger><TabsTrigger className={underlineTabTrigger} value="expenses">Frais et repas</TabsTrigger><TabsTrigger className={underlineTabTrigger} value="vehicles">Véhicules</TabsTrigger>{currentRole === "admin" && <TabsTrigger className={underlineTabTrigger} value="rates">Barème IK</TabsTrigger>}<TabsTrigger className={underlineTabTrigger} value="history">Historique</TabsTrigger></TabsList>
           <TabsContent value="trips"><Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>Déplacements du mois</CardTitle><p className="mt-1 text-sm text-slate-500">Plusieurs visites et étapes peuvent être regroupées dans une même journée.</p></div>{editable && <Button onClick={() => setTripOpen(true)}><Plus className="mr-2 h-4 w-4" />Ajouter</Button>}</CardHeader><CardContent className="space-y-3">{details.trips.length === 0 ? <Empty text="Aucun déplacement déclaré." /> : details.trips.map((trip) => <div key={trip.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><span className="font-semibold">{new Date(`${trip.travel_date}T12:00:00`).toLocaleDateString("fr-FR")}</span><Badge variant="outline">{number.format(trip.total_km)} km</Badge></div><p className="mt-1 text-sm text-slate-700">{trip.start_location} <ChevronRight className="inline h-3 w-3" /> {trip.final_destination}{trip.return_location ? ` → ${trip.return_location}` : ""}</p><p className="text-xs text-slate-500">{trip.purpose.replaceAll("_", " ")}{trip.contact_name ? ` · ${trip.contact_name}` : ""}</p></div>{editable && <Button size="icon" variant="ghost" aria-label="Supprimer le déplacement" onClick={() => void removeLine("ce déplacement", () => expenseReportsService.deleteTrip(trip.id))}><Trash2 className="h-4 w-4 text-red-600" /></Button>}</div>)}</CardContent></Card></TabsContent>
           <TabsContent value="expenses"><Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>Frais annexes et repas</CardTitle><p className="mt-1 text-sm text-slate-500">Les justificatifs restent privés et accessibles uniquement aux personnes autorisées.</p></div>{editable && <Button onClick={() => setExpenseOpen(true)}><Plus className="mr-2 h-4 w-4" />Ajouter</Button>}</CardHeader><CardContent className="space-y-3">{details.items.length === 0 ? <Empty text="Aucun frais enregistré." /> : details.items.map((item) => <div key={item.id} className="flex items-center justify-between rounded-xl border p-4"><div><p className="font-semibold">{item.expense_categories?.label ?? "Frais"} · {currency.format(item.amount)}</p><p className="text-sm text-slate-600">{item.description}</p><p className="text-xs text-slate-500">{new Date(`${item.expense_date}T12:00:00`).toLocaleDateString("fr-FR")}{item.receipt_name ? ` · Justificatif : ${item.receipt_name}` : " · Sans justificatif"}</p></div><div className="flex gap-1">{item.receipt_path && <Button variant="ghost" size="sm" onClick={async () => window.open(await expenseReportsService.getReceiptUrl(item.receipt_path), "_blank", "noopener,noreferrer")}>Voir</Button>}{editable && <Button size="icon" variant="ghost" aria-label="Supprimer le frais" onClick={() => void removeLine("ce frais", () => expenseReportsService.deleteExpense(item.id, item.receipt_path))}><Trash2 className="h-4 w-4 text-red-600" /></Button>}</div></div>)}</CardContent></Card></TabsContent>
           <TabsContent value="vehicles"><Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>Véhicules et historique</CardTitle><p className="mt-1 text-sm text-slate-500">Aucun véhicule n’est obligatoire. Les locations ne déclenchent jamais d’indemnité kilométrique.</p></div><Button onClick={() => setVehicleOpen(true)}><Plus className="mr-2 h-4 w-4" />Ajouter</Button></CardHeader><CardContent className="grid gap-3 md:grid-cols-2">{vehicles.length === 0 ? <Empty text="Aucun véhicule renseigné." /> : vehicles.map((vehicle) => <div key={vehicle.id} className="rounded-xl border p-4"><div className="flex items-start justify-between"><div><p className="font-semibold">{vehicle.label}</p><p className="text-sm text-slate-500">{vehicle.registration || "Sans immatriculation"} · {vehicle.fiscal_power ? `${vehicle.fiscal_power} CV` : "Puissance non renseignée"}</p></div><Badge variant={vehicle.mileage_eligible ? "default" : "secondary"}>{vehicle.mileage_eligible ? "IK actif" : "Sans IK"}</Badge></div><p className="mt-3 text-xs text-slate-500">Depuis le {new Date(`${vehicle.valid_from}T12:00:00`).toLocaleDateString("fr-FR")}{vehicle.valid_to ? ` jusqu’au ${new Date(`${vehicle.valid_to}T12:00:00`).toLocaleDateString("fr-FR")}` : ""}</p></div>)}</CardContent></Card></TabsContent>
@@ -246,7 +246,7 @@ export default function ExpenseReports() {
   );
 }
 
-function SummaryCard({ icon: Icon, label, value, detail, highlight = false }: any) { return <Card className={highlight ? "border-[#840404]/30 bg-[#840404]/[0.03]" : ""}><CardContent className="p-5"><div className="flex items-center justify-between"><span className="text-sm font-medium text-slate-500">{label}</span><Icon className={`h-5 w-5 ${highlight ? "text-[#840404]" : "text-slate-400"}`} /></div><p className="mt-3 text-2xl font-bold text-slate-950">{value}</p><p className="mt-1 text-xs text-slate-500">{detail}</p></CardContent></Card>; }
+function SummaryCard({ icon: Icon, label, value, detail }: any) { return <Card className="border border-slate-200 shadow-none"><CardContent className="p-5"><div className="flex items-center justify-between"><span className="text-sm font-medium text-slate-500">{label}</span><Icon className="h-5 w-5 text-slate-400" /></div><p className="mt-3 text-2xl font-semibold tabular-nums text-slate-950">{value}</p><p className="mt-1 text-xs text-slate-500">{detail}</p></CardContent></Card>; }
 function Empty({ text }: { text: string }) { return <div className="col-span-full rounded-xl border border-dashed p-8 text-center text-sm text-slate-500">{text}</div>; }
 
 function TripDialog({ open, onOpenChange, period, vehicles, agenda, establishments, saving, setSaving, onSaved }: any) {

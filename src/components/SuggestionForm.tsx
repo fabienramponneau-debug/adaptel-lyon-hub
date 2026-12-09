@@ -197,7 +197,7 @@ export function SuggestionForm({ onSuccess }: SuggestionFormProps) {
                     key={`${s.nom}-${s.code_postal}`}
                     type="button"
                     onClick={() => handleSelectCitySuggestion(s)}
-                    className="w-full px-2 py-1 text-left hover:bg-blue-50 flex justify-between"
+                    className="w-full px-2 py-1 text-left hover:bg-slate-50 flex justify-between"
                   >
                     <span>{s.nom}</span>
                     <span className="text-slate-500">

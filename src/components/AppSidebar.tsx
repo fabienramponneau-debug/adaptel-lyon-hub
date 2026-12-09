@@ -48,12 +48,12 @@ export function AppSidebar() {
   };
 
   return (
-    <Sidebar>
-      <SidebarContent>
+    <Sidebar className="border-r border-slate-200 bg-white">
+      <SidebarContent className="bg-white">
         <div className="px-4 py-6">
           <div className="flex items-center gap-2">
-            <Building className="h-6 w-6 text-primary" />
-            <span className="font-bold text-lg text-primary">ADAPTEL</span>
+            <Building className="h-5 w-5 text-slate-400" />
+            <span className="text-sm font-semibold text-slate-900">ADAPTEL</span>
           </div>
         </div>
 
@@ -67,10 +67,10 @@ export function AppSidebar() {
                     <NavLink
                       to={item.url}
                       end={item.url === "/"}
-                      className="hover:bg-sidebar-accent"
-                      activeClassName="bg-sidebar-accent text-sidebar-primary font-medium"
+                      className="text-slate-600 hover:bg-slate-50"
+                      activeClassName="font-medium text-[#840404] shadow-[inset_2px_0_0_0_#840404]"
                     >
-                      <item.icon className="h-4 w-4" />
+                      <item.icon className="h-4 w-4 text-slate-400" />
                       <span>{item.title}</span>
                     </NavLink>
                   </SidebarMenuButton>

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -573,37 +574,17 @@ export default function Etablissements() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30 p-6 space-y-5">
-      {/* Header uniforme */}
-      <div className="flex flex-col gap-2 mb-6">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-[#840404]/10 rounded-lg">
-            <Briefcase className="h-6 w-6 text-[#840404]" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Portefeuille Clients & Prospects
-            </h1>
-            <p className="text-slate-600">
-              Gestion de la base d&apos;établissements
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Boutons d'action */}
-      <div className="flex justify-between items-center mb-4">
-        <div className="flex items-center gap-2">
-          <Button
-            className="gap-2 bg-blue-600 hover:bg-blue-700 shadow-sm h-9"
-            onClick={openNewSheet}
-          >
+    <div className="mx-auto max-w-[1320px] space-y-5">
+      <PageHeader
+        title="Portefeuille"
+        subtitle="Gestion de la base d'établissements"
+        actions={
+          <Button className="h-9 gap-2" onClick={openNewSheet}>
             <Plus className="h-4 w-4" />
-            <span>Nouvel établissement</span>
+            Nouvel établissement
           </Button>
-          {/* SUPPRESSION du bouton Exporter */}
-        </div>
-      </div>
+        }
+      />
 
       <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-2 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         {commercialId && <div
@@ -662,8 +643,8 @@ export default function Etablissements() {
         <CardContent className="px-4 py-3 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-blue-100">
-                <Filter className="h-4 w-4 text-blue-600" />
+              <div className="p-1.5 rounded-lg bg-slate-100">
+                <Filter className="h-4 w-4 text-slate-500" />
               </div>
               <span className="font-semibold text-gray-900 text-sm">
                 Filtres & recherche
@@ -671,7 +652,7 @@ export default function Etablissements() {
               {activeFilters > 0 && (
                 <Badge
                   variant="secondary"
-                  className="bg-blue-100 text-blue-800 text-[11px]"
+                  className="bg-slate-100 text-slate-700 text-[11px]"
                 >
                   {activeFilters} filtre
                   {activeFilters > 1 ? "s" : ""} actif
@@ -702,7 +683,7 @@ export default function Etablissements() {
                   onFocus={refreshVisiblePortfolio}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder="Nom, ville, matricule ERP ou SIRET"
-                  className="pl-9 h-9 rounded-md border-gray-300 bg-white text-sm focus:border-blue-300"
+                  className="pl-9 h-9 rounded-md border-gray-300 bg-white text-sm focus:border-slate-400"
                 />
               </div>
             </div>
@@ -714,7 +695,7 @@ export default function Etablissements() {
                 variant={fStatut === "prospect" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "prospect"
-                    ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
+                    ? ""
                     : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
                 }`}
                 onClick={() => setFStatut("prospect")}
@@ -727,7 +708,7 @@ export default function Etablissements() {
                 variant={fStatut === "client" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "client"
-                    ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
+                    ? ""
                     : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
                 }`}
                 onClick={() => setFStatut("client")}
@@ -740,7 +721,7 @@ export default function Etablissements() {
                 variant={fStatut === "ancien_client" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "ancien_client"
-                    ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
+                    ? ""
                     : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
                 }`}
                 onClick={() => setFStatut("ancien_client")}
@@ -753,7 +734,7 @@ export default function Etablissements() {
                 variant={fStatut === "archived" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "archived"
-                    ? "bg-red-600 hover:bg-red-700 text-white border-red-600"
+                    ? ""
                     : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
                 }`}
                 onClick={() => setFStatut("archived")}
@@ -856,20 +837,20 @@ export default function Etablissements() {
           className="gap-2 border-dashed border-gray-300 bg-white hover:bg-gray-50 shadow-sm"
           onClick={() => setQuickOpen((prev) => !prev)}
         >
-          <Plus className="h-4 w-4 text-blue-600" />
+          <Plus className="h-4 w-4 text-slate-500" />
           <span className="text-sm">Ajout rapide</span>
         </Button>
       </div>
 
       {/* Bloc création rapide */}
       {quickOpen && (
-        <Card className="border border-blue-200 bg-blue-50/30 shadow-sm">
+        <Card className="border border-slate-200 bg-white shadow-sm">
           <CardContent className="p-4 space-y-4">
             {/* En-tête */}
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-blue-100">
-                  <Plus className="h-4 w-4 text-blue-600" />
+                <div className="p-1.5 rounded-lg bg-slate-100">
+                  <Plus className="h-4 w-4 text-slate-500" />
                 </div>
                 <span className="font-semibold text-gray-900 text-sm">
                   Création rapide d'établissement
@@ -1042,7 +1023,7 @@ export default function Etablissements() {
                           key={`${s.nom}-${s.code_postal}`}
                           type="button"
                           onClick={() => handleSelectCitySuggestion(s)}
-                          className="w-full px-2 py-1 text-left hover:bg-blue-50 flex justify-between"
+                          className="w-full px-2 py-1 text-left hover:bg-slate-50 flex justify-between"
                         >
                           <span>{s.nom}</span>
                           <span className="text-gray-500">{s.code_postal}</span>
@@ -1169,7 +1150,7 @@ export default function Etablissements() {
                       size="sm"
                       onClick={handleQuickSave}
                       disabled={quickLoading || !quickForm.nom.trim()}
-                      className="h-9 flex-1 bg-blue-600 hover:bg-blue-700"
+                      className="h-9 flex-1 "
                     >
                       {quickLoading ? "Création..." : "Créer"}
                     </Button>
@@ -1193,7 +1174,7 @@ export default function Etablissements() {
                   size="sm"
                   onClick={handleQuickSave}
                   disabled={quickLoading || !quickForm.nom.trim()}
-                  className="h-9 flex-1 bg-blue-600 hover:bg-blue-700"
+                  className="h-9 flex-1 "
                 >
                   {quickLoading ? "Création..." : "Créer l'établissement"}
                 </Button>
@@ -1256,7 +1237,7 @@ export default function Etablissements() {
                   <TableRow>
                     <TableCell colSpan={7} className="text-center py-8">
                       <div className="flex flex-col items-center justify-center">
-                        <div className="h-6 w-6 animate-spin rounded-full border-2 border-blue-600 border-t-transparent mb-2" />
+                        <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-400 border-t-transparent mb-2" />
                         <p className="text-gray-500 text-sm">Chargement...</p>
                       </div>
                     </TableCell>
@@ -1294,7 +1275,7 @@ export default function Etablissements() {
                             <Button
                               size="sm"
                               onClick={openNewSheet}
-                              className="gap-2 bg-blue-600 hover:bg-blue-700"
+                              className="gap-2 "
                             >
                               <Plus className="h-3.5 w-3.5" />
                               Créer un prospect
@@ -1329,20 +1310,20 @@ export default function Etablissements() {
                       <TableRow
                         key={r.id}
                         onClick={() => openSheet(r.id)}
-                        className={`group border-b border-gray-100 hover:bg-blue-50/30 cursor-pointer transition-colors ${
-                          selected ? "bg-blue-50 border-blue-200" : ""
+                        className={`group border-b border-gray-100 hover:bg-slate-50/30 cursor-pointer transition-colors ${
+                          selected ? "bg-slate-50 border-slate-200" : ""
                         }`}
                       >
                         <TableCell className="py-3 sticky left-0 bg-white z-10">
                           <div className="flex items-center gap-3">
-                            <div className="h-8 w-8 rounded-lg bg-blue-100 flex items-center justify-center group-hover:bg-blue-200 transition-colors">
-                              <Building2 className="h-4 w-4 text-blue-600" />
+                            <div className="h-8 w-8 rounded-lg bg-slate-100 flex items-center justify-center group-hover:bg-slate-200 transition-colors">
+                              <Building2 className="h-4 w-4 text-slate-500" />
                             </div>
                             <div
                               className={`font-semibold text-sm ${
                                 selected
-                                  ? "text-blue-700"
-                                  : "text-gray-900 group-hover:text-blue-600"
+                                  ? "text-slate-700"
+                                  : "text-gray-900 group-hover:text-slate-500"
                               } transition-colors`}
                             >
                               {r.nom}
@@ -1410,7 +1391,7 @@ export default function Etablissements() {
                                     onClick={() =>
                                       void handleAttachToPortfolio(r.id)
                                     }
-                                    className="text-blue-700 focus:text-blue-800"
+                                    className="text-slate-700 focus:text-slate-700"
                                   >
                                     Ajouter au portefeuille
                                   </DropdownMenuItem>

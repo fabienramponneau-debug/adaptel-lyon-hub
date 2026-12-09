@@ -631,7 +631,7 @@ export function ActionForm({
               {renderTypeButton(
                 "visite",
                 "Visite",
-                <MapPin className="h-4 w-4 text-purple-600" />
+                <MapPin className="h-4 w-4 text-slate-400" />
               )}
               {renderTypeButton(
                 "rdv",

@@ -184,11 +184,22 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
       reel: row.confirmedRows ? (chartMode === "total" ? cumulativeActual : row.actualCa) : null,
     };
   });
+  const currentMonthLabel = estimatePeriod.startsWith(`${year}-`) ? MONTHS[Number(estimatePeriod.slice(5, 7)) - 1] : "";
+  const reel = (value: number, confirmedRows: number) => confirmedRows > 0 ? currency(value) : "Non clôturé";
+  const validatedMonths = rows.filter((row) => row.commissionRows > 0);
+  const lastValidated = validatedMonths.at(-1);
+  const concernedClients = new Set<string>();
+  for (const row of validatedMonths) row.clients.forEach((id) => concernedClients.add(id));
+
   const erpTotal = erp.reduce((total, m) => ({
     revenue: total.revenue + m.revenue, before: total.before + m.marginBeforeCet,
     after: total.after + m.marginAfterCet, hours: total.hours + m.hoursBilled,
     lines: total.lines + m.erpRows,
   }), { revenue: 0, before: 0, after: 0, hours: 0, lines: 0 });
+
+  void showEstimate;
+  void estimated;
+  void estimable;
 
   if (!validYear) return <p role="status" className="text-sm text-slate-600">Saisissez une année comprise entre 2020 et 2100.</p>;
   if (loadState === "loading") return <p role="status" className="rounded-xl border bg-white p-4 text-sm text-slate-600">Chargement des données financières…</p>;
@@ -261,7 +272,10 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
       {tab === "forecast" && <FinanceTable title="Objectifs et prévisionnel" headings={["Période", "Objectif CA", "Objectif marge", "CA prévisionnel", "Marge prévisionnelle", "CA planning agence"]}
         rows={visible.map((row) => [MONTHS[row.month - 1], money(row.objectiveCa, row.objectiveRows), money(row.objectiveMargin, row.objectiveRows),
           money(row.forecastCa, row.forecastRows), money(row.forecastMargin, row.forecastRows), plan(row.planningEstimateCa, row.planningRows)])}
-        description="Le prévisionnel commercial est saisi dans le CRM. Le planning agence transmet une estimation de CA HT." />}
+        emphasize={currentMonthLabel}
+        total={[money(sum("objectiveCa"), sum("objectiveRows")), money(sum("objectiveMargin"), sum("objectiveRows")),
+          money(sum("forecastCa"), sum("forecastRows")), money(sum("forecastMargin"), sum("forecastRows")), plan(sum("planningEstimateCa"), sum("planningRows"))]}
+        description="Le prévisionnel commercial est saisi dans le CRM. Le planning agence reste une estimation séparée, jamais additionnée au prévisionnel." />}
       {tab === "actual" && <>
         <FinanceMetrics items={[
           ["CA HT confirmé", money(actual, confirmed)], ["Marge avant CET", money(beforeCet, confirmed)],
@@ -269,28 +283,38 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
           ["Heures facturées", sum("hoursRows") ? hours(sum("hoursBilled")) : "—"],
         ]} />
         {(!month || !confirmed) && <FinanceTable title="Réels confirmés" headings={["Période", "Statut", "CA HT", "Marge avant CET", "Marge après CET", "Heures", "Clients"]}
-          rows={visible.map((row) => [MONTHS[row.month - 1], periodStatus(row), money(row.actualCa, row.confirmedRows), money(row.marginBeforeCet, row.confirmedRows),
-            money(row.marginAfterCet, row.afterCetRows > 0 && row.afterCetRows === row.confirmedRows),
-            row.hoursRows ? hours(row.hoursBilled) : "—", row.confirmedRows ? String(row.clients.size) : "—"])} />}
+          emphasize={currentMonthLabel}
+          rows={visible.map((row) => [MONTHS[row.month - 1], periodStatus(row), reel(row.actualCa, row.confirmedRows), reel(row.marginBeforeCet, row.confirmedRows),
+            row.confirmedRows > 0 && row.afterCetRows === row.confirmedRows ? currency(row.marginAfterCet) : "Non clôturé",
+            row.hoursRows ? hours(row.hoursBilled) : "—", row.confirmedRows ? String(row.clients.size) : "—"])}
+          total={["", reel(actual, confirmed), reel(beforeCet, confirmed),
+            afterCetComplete ? currency(sum("marginAfterCet")) : "Non clôturé",
+            sum("hoursRows") ? hours(sum("hoursBilled")) : "—", "—"]} />}
         {sum("objectiveRows") > 0 && <p className="text-sm text-slate-600">Écart à l’objectif de marge selon la référence définie par la direction. <strong>{comparedMarginComplete ? currency(sum("actualMargin") - sum("objectiveMargin")) : "—"}</strong></p>}
       </>}
-      {tab === "activity" && <ActivityOverview activity={activity} year={year} month={month} />}
+      {tab === "activity" && <ActivityOverview activity={activity} year={year} month={month} emphasize={currentMonthLabel} />}
       {tab === "commissions" && <>
-        <Card><CardContent className="space-y-4 p-5">
+        <Card className="border border-slate-200 shadow-none"><CardContent className="space-y-3 p-5">
           <div>
-            <h2 className="text-lg font-semibold">{showErp ? "Primes des commerciaux" : isAdmin ? `Primes · ${selectedUserLabel}` : "Mes primes"}</h2>
-            <p className="mt-1 text-sm text-slate-600">Les primes confirmées sont figées sur la marge avant CET et rattachées à leur bénéficiaire.</p>
+            <h2 className="text-lg font-semibold text-slate-900">{showErp ? "Primes des commerciaux" : isAdmin ? `Primes · ${selectedUserLabel}` : "Mes primes"}</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {isAdmin
+                ? "Primes validées, calculées sur la marge avant CET des clients apportés."
+                : "Primes validées, calculées sur la marge avant CET de vos clients apportés."}
+            </p>
           </div>
-          <FinanceMetrics items={[["Primes confirmées", money(sum("prime"), sum("commissionRows"))],
-            ...(showEstimate ? [["Estimation indicative", estimable.length ? currency(estimable.reduce((total, item) => total + (item.amount ?? 0), 0)) : "Non estimable"]] as [string, string][] : [])]} />
-          {showEstimate && <p className="text-sm text-slate-600">Mois en cours. Le montant dépend du CA planning, de la dernière marge confirmée et du barème applicable.</p>}
+          <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-700">
+            <span>Primes validées de l'année <strong className="tabular-nums">{money(rows.reduce((total, row) => total + row.prime, 0), rows.some((row) => row.commissionRows))}</strong></span>
+            <span aria-hidden className="text-slate-300">·</span>
+            <span>Dernier mois validé <strong>{lastValidated ? MONTHS[lastValidated.month - 1] : "—"}</strong></span>
+            <span aria-hidden className="text-slate-300">·</span>
+            <span>Nombre de clients concernés <strong className="tabular-nums">{validatedMonths.length ? String(concernedClients.size) : "—"}</strong></span>
+          </p>
         </CardContent></Card>
-        {showEstimate && estimated.length > 0 && <FinanceTable title="Estimation indicative par client"
-          headings={["Client", "Dernier mois confirmé", "CA planning", "Estimation indicative"]}
-          rows={estimated.map((item) => [item.clientName, item.lastConfirmedPeriod ?? "—", planningLabel(item.planningRevenue, currency),
-            item.amount === null ? "Non estimable" : currency(item.amount)])} />}
-        {!month && sum("commissionRows") > 0 && <FinanceTable title="Primes confirmées par mois" headings={["Période", "Montant"]}
-          rows={visible.filter((row) => row.commissionRows).map((row) => [MONTHS[row.month - 1], currency(row.prime)])} />}
+        {!month && sum("commissionRows") > 0 && <FinanceTable title="Primes validées par mois" headings={["Mois", "Montant"]}
+          emphasize={currentMonthLabel}
+          rows={visible.filter((row) => row.commissionRows).map((row) => [MONTHS[row.month - 1], currency(row.prime)])}
+          total={[currency(validatedMonths.reduce((total, row) => total + row.prime, 0))]} />}
       </>}
     </section>
   );
@@ -311,26 +335,31 @@ function FinanceMetrics({ items }: { items: [string, string][] }) {
   </dl>;
 }
 
-function FinanceTable({ title, headings, rows, description }: { title: string; headings: string[]; rows: string[][]; description?: string }) {
-  return <Card className="overflow-hidden">
-    <div className="bg-slate-800 px-4 py-3 text-white">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      {description && <p className="mt-1 text-xs text-slate-200">{description}</p>}
+function FinanceTable({ title, headings, rows, description, emphasize, total }: { title: string; headings: string[]; rows: string[][]; description?: string; emphasize?: string; total?: string[] }) {
+  return <Card className="overflow-hidden border border-slate-200 shadow-none">
+    <div className="border-b border-slate-200 px-4 py-3">
+      <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
+      {description && <p className="mt-1 text-xs text-slate-500">{description}</p>}
     </div>
     <CardContent className="p-0">
     <div className="overflow-x-auto">
       <table className="w-full min-w-max text-sm">
-        <thead className="bg-slate-50 text-slate-700"><tr>{headings.map((label, index) => <th key={label} scope="col" className={index === 0 ? "px-3 py-2 text-left" : "px-3 py-2 text-right"}>{label}</th>)}</tr></thead>
-        <tbody className="divide-y">{rows.map(([label, ...cells], index) => <tr key={`${label}-${index}`} className="even:bg-slate-50">
-          <th scope="row" className="px-3 py-2 text-left font-medium">{label}</th>
-          {cells.map((value, index) => <td className="px-3 py-2 text-right tabular-nums" key={headings[index + 1]}>{value}</td>)}
-        </tr>)}</tbody>
+        <thead className="bg-slate-50 text-slate-500"><tr>{headings.map((label, index) => <th key={label} scope="col" className={index === 0 ? "px-3 py-2 text-left text-xs font-medium" : "px-3 py-2 text-right text-xs font-medium"}>{label}</th>)}</tr></thead>
+        <tbody className="divide-y divide-slate-100">{rows.map(([label, ...cells], index) => <tr key={`${label}-${index}`} className={label === emphasize ? "bg-[#F8FAFC] font-medium shadow-[inset_2px_0_0_#1F2937]" : undefined}>
+          <th scope="row" className="px-3 py-2 text-left font-medium text-slate-900">{label}</th>
+          {cells.map((value, cellIndex) => <td className="px-3 py-2 text-right tabular-nums text-slate-800" key={headings[cellIndex + 1]}>{value}</td>)}
+        </tr>)}
+        {total && <tr className="border-t border-slate-200 bg-slate-50 font-semibold">
+          <th scope="row" className="px-3 py-2 text-left text-slate-900">Total</th>
+          {total.map((value, index) => <td className="px-3 py-2 text-right tabular-nums text-slate-900" key={headings[index + 1] ?? index}>{value}</td>)}
+        </tr>}
+        </tbody>
       </table>
     </div>
   </CardContent></Card>;
 }
 
-function ActivityOverview({ activity, year, month }: { activity: ActivityItem[]; year: number; month: string }) {
+function ActivityOverview({ activity, year, month, emphasize }: { activity: ActivityItem[]; year: number; month: string; emphasize?: string }) {
   const kinds = Object.keys(ACTIONS) as ActionKind[];
   const byMonth = new Map(activity.map((item) => [`${item.period_code}|${item.action_type}`, item]));
   const periods = MONTHS.map((label, index) => ({ label, month: String(index + 1).padStart(2, "0") }))
@@ -360,7 +389,9 @@ function ActivityOverview({ activity, year, month }: { activity: ActivityItem[];
       </BarChart></ResponsiveContainer></div>
     </CardContent></Card>}
     <FinanceTable title="Actions réalisées et objectifs" headings={["Période", ...kinds.map((kind) => ACTIONS[kind])]}
-      description="Chaque cellule indique les actions réalisées et l’objectif quand il est renseigné."
-      rows={periods.map((period) => [period.label, ...items(period.month).map((value) => value?.target != null ? `${value.done} / ${value.target}` : `${value?.done ?? 0} / —`)])} />
+      description="Chaque cellule indique les actions réalisées et l’objectif quand il est renseigné. Le prévisionnel n’est pas additionné à ces actions."
+      emphasize={emphasize}
+      rows={periods.map((period) => [period.label, ...items(period.month).map((value) => value?.target != null ? `${value.done} / ${value.target}` : `${value?.done ?? 0} / —`)])}
+      total={totals.map(([, value]) => value)} />
   </section>;
 }

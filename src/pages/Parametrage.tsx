@@ -3,9 +3,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Pencil, Trash2, Check, X, Sliders } from "lucide-react";
+import { Plus, Pencil, Trash2, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { CrmUsersManager } from "@/components/admin/CrmUsersManager";
+import { PageHeader } from "@/components/PageHeader";
 import { useUserView } from "@/contexts/UserViewContext";
 
 interface Parametrage {
@@ -206,13 +207,7 @@ const Parametrage = () => {
 
   return (
     <div className="space-y-6">
-      <header className="flex items-center gap-3">
-        <div className="rounded-lg bg-primary/10 p-2 text-primary"><Sliders className="h-6 w-6" /></div>
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-950">Paramétrage</h1>
-          <p className="text-sm text-slate-600">Utilisateurs et référentiels du CRM</p>
-        </div>
-      </header>
+      <PageHeader title="Paramétrage" subtitle="Utilisateurs et référentiels du CRM" />
       {loading ? <p role="status" className="text-sm text-slate-600">Chargement…</p> : <>
         {currentRole === "admin" && <CrmUsersManager />}
         <div className="grid gap-6 md:grid-cols-2">
