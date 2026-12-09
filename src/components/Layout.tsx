@@ -96,9 +96,7 @@ export const Layout = ({ children }: LayoutProps) => {
 
           {/* Logo */}
           <Link to="/" className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-[#840404] flex items-center justify-center text-white font-bold">
-              A
-            </div>
+            <img src="/logo-adaptel.png" alt="ADAPTEL" className="h-9 w-auto" />
             <span className="font-bold text-lg text-slate-900">
               ADAPTEL CRM
             </span>
