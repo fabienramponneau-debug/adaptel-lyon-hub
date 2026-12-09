@@ -97,25 +97,25 @@ type LoadingState = {
 };
 
 const COLORS = {
-  primary: "#1F2937",
-  secondary: "#475569",
-  accent: "#1F2937",
-  success: "#047857",
-  warning: "#b45309",
-  info: "#475569",
-  phoning: "#1F2937",
-  mailing: "#475569",
-  visite: "#64748b",
-  rdv: "#94a3b8",
+  primary: "#840404",
+  secondary: "#1e293b",
+  accent: "#dc2626",
+  success: "#16a34a",
+  warning: "#d97706",
+  info: "#2563eb",
+  phoning: "#3b82f6",
+  mailing: "#8b5cf6",
+  visite: "#840404",
+  rdv: "#16a34a",
 };
 
 const ACTIVITY_COLORS = [
-  "#1F2937",
-  "#334155",
-  "#475569",
-  "#64748b",
-  "#94a3b8",
-  "#cbd5e1",
+  "#840404",
+  "#dc2626",
+  "#f59e0b",
+  "#2563eb",
+  "#16a34a",
+  "#8b5cf6",
 ];
 
 const CURRENT_MONTH_CODE = format(new Date(), "yyyy-MM");
@@ -660,7 +660,7 @@ export default function ActivityDetails() {
             </span>
           </p>
           {objectifValue > 0 && !isGlobalView && (
-            <p className="text-sm text-slate-400">Objectif: {objectifValue}</p>
+            <p className="text-sm text-amber-600">Objectif: {objectifValue}</p>
           )}
         </div>
       );
@@ -733,7 +733,7 @@ export default function ActivityDetails() {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <div className="text-center">
-          <Activity className="h-8 w-8 animate-spin text-slate-400 mx-auto mb-4" />
+          <Activity className="h-8 w-8 animate-spin text-[#840404] mx-auto mb-4" />
           <p className="text-slate-600">
             {loadingUserView || !selectedUserId
               ? "Chargement de la vue utilisateur..."
@@ -772,8 +772,8 @@ export default function ActivityDetails() {
                     clients suivis
                   </p>
                 </div>
-                <div className="rounded-md border border-slate-200 bg-white p-3">
-                  <Users className="h-6 w-6 text-slate-400" />
+                <div className="p-3 bg-[#840404]/10 rounded-lg">
+                  <Users className="h-6 w-6 text-[#840404]" />
                 </div>
               </div>
             </CardContent>
@@ -793,8 +793,8 @@ export default function ActivityDetails() {
                     Attribués à la vue courante
                   </p>
                 </div>
-                <div className="rounded-md border border-slate-200 bg-white p-3">
-                  <TrendingUp className="h-6 w-6 text-slate-400" />
+                <div className="p-3 bg-green-100 rounded-lg">
+                  <TrendingUp className="h-6 w-6 text-green-600" />
                 </div>
               </div>
             </CardContent>
@@ -814,8 +814,8 @@ export default function ActivityDetails() {
                     Sans action depuis 3 mois
                   </p>
                 </div>
-                <div className="rounded-md border border-slate-200 bg-white p-3">
-                  <AlertCircle className="h-6 w-6 text-slate-400" />
+                <div className="p-3 bg-amber-100 rounded-lg">
+                  <AlertCircle className="h-6 w-6 text-amber-600" />
                 </div>
               </div>
             </CardContent>
@@ -835,8 +835,8 @@ export default function ActivityDetails() {
                     Potentiel de reconquête
                   </p>
                 </div>
-                <div className="rounded-md border border-slate-200 bg-white p-3">
-                  <Target className="h-6 w-6 text-slate-400" />
+                <div className="p-3 bg-blue-100 rounded-lg">
+                  <Target className="h-6 w-6 text-blue-600" />
                 </div>
               </div>
             </CardContent>
@@ -853,7 +853,7 @@ export default function ActivityDetails() {
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-                    <Activity className="h-5 w-5 text-slate-400" />
+                    <Activity className="h-5 w-5 text-[#840404]" />
                     Suivi des Actions vs Objectifs
                   </CardTitle>
                   <p className="text-sm text-slate-500 mt-1">
@@ -921,7 +921,7 @@ export default function ActivityDetails() {
           <Card className="border-slate-200">
             <CardHeader className="pb-4">
               <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-                <BarChart3 className="h-5 w-5 text-slate-400" />
+                <BarChart3 className="h-5 w-5 text-[#840404]" />
                 Volume d&apos;Activité Commerciale
               </CardTitle>
               <p className="text-sm text-slate-500">
@@ -987,7 +987,7 @@ export default function ActivityDetails() {
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-                    <PieChart className="h-5 w-5 text-slate-400" />
+                    <PieChart className="h-5 w-5 text-[#840404]" />
                     Répartition par Secteur d&apos;Activité
                   </CardTitle>
                   <p className="text-sm text-slate-500">
@@ -1051,7 +1051,7 @@ export default function ActivityDetails() {
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-                    <MapPin className="h-5 w-5 text-slate-400" />
+                    <MapPin className="h-5 w-5 text-[#840404]" />
                     Répartition Géographique
                   </CardTitle>
                   <p className="text-sm text-slate-500">
@@ -1149,7 +1149,9 @@ export default function ActivityDetails() {
                       </span>
                     </div>
                     <div
-                      className="flex items-center gap-1 text-slate-700"
+                      className={`flex items-center gap-1 ${
+                        isPositive ? "text-green-600" : "text-red-600"
+                      }`}
                     >
                       {isPositive ? (
                         <ArrowUp className="h-4 w-4" />

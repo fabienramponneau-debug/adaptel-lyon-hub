@@ -1,11 +1,11 @@
 import { lazy, Suspense, useState } from "react";
+import { BarChart3 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUserView } from "@/contexts/UserViewContext";
 import { FinancialReportingSection, MONTHS, type FinancialTab } from "@/components/reporting/FinancialReportingSection";
 import { ClientPerformanceManager } from "@/components/admin/ClientPerformanceManager";
-import { PageHeader, underlineTabList, underlineTabTrigger } from "@/components/PageHeader";
 
 const tabs: { value: FinancialTab; label: string }[] = [
   { value: "summary", label: "Synthèse" },
@@ -33,16 +33,18 @@ export default function Reporting() {
 
   return (
     <main aria-label="Pilotage commercial" className="mx-auto max-w-[1320px] min-w-0 space-y-5">
-      <PageHeader
-        title="Pilotage commercial"
-        subtitle={isAdmin ? "Consultation des résultats et des objectifs" : "Vos résultats et vos objectifs"}
-      />
+      <header className="flex items-center gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-slate-800 text-white"><BarChart3 aria-hidden className="size-5" /></span>
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-950">Pilotage commercial</h1>
+          <p className="text-sm text-slate-600">{isAdmin ? "Consultation des résultats et des objectifs" : "Vos résultats et vos objectifs"}</p>
+        </div>
+      </header>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as FinancialTab)}>
-        <TabsList aria-label="Rubriques du pilotage" className={underlineTabList}>
-          {tabs.map(({ value, label }) => <TabsTrigger key={value} value={value} className={underlineTabTrigger}>
-            {value === "commissions" && !isAdmin ? "Mes primes" : label}
-          </TabsTrigger>)}
+        <TabsList aria-label="Rubriques du pilotage" className="h-auto w-full flex-wrap justify-start gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 sm:w-auto">
+          {tabs.map(({ value, label }) => <TabsTrigger key={value} value={value}
+            className="rounded-lg px-3 py-1.5 data-[state=active]:bg-slate-800 data-[state=active]:text-white">{label}</TabsTrigger>)}
         </TabsList>
         <div className="my-4 flex flex-wrap items-end gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white p-3">
           {isAdmin && <div className="w-full max-w-56 space-y-1">

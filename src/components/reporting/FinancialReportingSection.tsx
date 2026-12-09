@@ -206,6 +206,7 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
     return row.actualRows ? "Clôture partielle" : "Non clôturé";
   };
   const showEstimate = estimatePeriod.startsWith(`${year}-`) && (!scopePeriod || scopePeriod === estimatePeriod);
+  const currentMonthLabel = estimatePeriod.startsWith(`${year}-`) ? MONTHS[Number(estimatePeriod.slice(5, 7)) - 1] : "";
   const estimated = estimateInputs.map((input) => ({ ...input, amount: estimateCommission(input) }));
   const estimable = estimated.filter((input) => input.amount !== null);
   let cumulativeObjective = 0;
@@ -222,22 +223,11 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
       reel: row.confirmedRows ? (chartMode === "total" ? cumulativeActual : row.actualCa) : null,
     };
   });
-  const currentMonthLabel = estimatePeriod.startsWith(`${year}-`) ? MONTHS[Number(estimatePeriod.slice(5, 7)) - 1] : "";
-  const reel = (value: number, confirmedRows: number) => confirmedRows > 0 ? currency(value) : "Non clôturé";
-  const validatedMonths = rows.filter((row) => row.commissionRows > 0);
-  const lastValidated = validatedMonths.at(-1);
-  const concernedClients = new Set<string>();
-  for (const row of validatedMonths) row.clients.forEach((id) => concernedClients.add(id));
-
   const erpTotal = erp.reduce((total, m) => ({
     revenue: total.revenue + m.revenue, before: total.before + m.marginBeforeCet,
     after: total.after + m.marginAfterCet, hours: total.hours + m.hoursBilled,
     lines: total.lines + m.erpRows,
   }), { revenue: 0, before: 0, after: 0, hours: 0, lines: 0 });
-
-  void showEstimate;
-  void estimated;
-  void estimable;
 
   if (!validYear) return <p role="status" className="text-sm text-slate-600">Saisissez une année comprise entre 2020 et 2100.</p>;
   if (loadState === "loading") return <p role="status" className="rounded-xl border bg-white p-4 text-sm text-slate-600">Chargement des données financières…</p>;
@@ -310,10 +300,7 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
       {tab === "forecast" && <FinanceTable title="Objectifs et prévisionnel" headings={["Période", "Objectif CA", "Objectif marge", "CA prévisionnel", "Marge prévisionnelle", "CA planning agence"]}
         rows={visible.map((row) => [MONTHS[row.month - 1], money(row.objectiveCa, row.objectiveRows), money(row.objectiveMargin, row.objectiveRows),
           money(row.forecastCa, row.forecastRows), money(row.forecastMargin, row.forecastRows), plan(row.planningEstimateCa, row.planningRows)])}
-        emphasize={currentMonthLabel}
-        total={[money(sum("objectiveCa"), sum("objectiveRows")), money(sum("objectiveMargin"), sum("objectiveRows")),
-          money(sum("forecastCa"), sum("forecastRows")), money(sum("forecastMargin"), sum("forecastRows")), plan(sum("planningEstimateCa"), sum("planningRows"))]}
-        description="Le prévisionnel commercial est saisi dans le CRM. Le planning agence reste une estimation séparée, jamais additionnée au prévisionnel." />}
+        description="Le prévisionnel commercial est saisi dans le CRM. Le planning agence transmet une estimation de CA HT." />}
       {tab === "actual" && <>
         <FinanceMetrics items={[
           ["CA HT confirmé", money(actual, confirmed)], ["Marge avant CET", money(beforeCet, confirmed)],
@@ -321,34 +308,26 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
           ["Heures facturées", sum("hoursRows") ? hours(sum("hoursBilled")) : "—"],
         ]} />
         {(!month || !confirmed) && <FinanceTable title="Réels confirmés" headings={["Période", "Statut", "CA HT", "Marge avant CET", "Marge après CET", "Heures", "Clients"]}
-          emphasize={currentMonthLabel}
-          rows={visible.map((row) => [MONTHS[row.month - 1], periodStatus(row), reel(row.actualCa, row.confirmedRows), reel(row.marginBeforeCet, row.confirmedRows),
-            row.confirmedRows > 0 && row.afterCetRows === row.confirmedRows ? currency(row.marginAfterCet) : "Non clôturé",
-            row.hoursRows ? hours(row.hoursBilled) : "—", row.confirmedRows ? String(row.clients.size) : "—"])}
-          total={["", reel(actual, confirmed), reel(beforeCet, confirmed),
-            afterCetComplete ? currency(sum("marginAfterCet")) : "Non clôturé",
-            sum("hoursRows") ? hours(sum("hoursBilled")) : "—", "—"]} />}
+          rows={visible.map((row) => [MONTHS[row.month - 1], periodStatus(row), money(row.actualCa, row.confirmedRows), money(row.marginBeforeCet, row.confirmedRows),
+            money(row.marginAfterCet, row.afterCetRows > 0 && row.afterCetRows === row.confirmedRows),
+            row.hoursRows ? hours(row.hoursBilled) : "—", row.confirmedRows ? String(row.clients.size) : "—"])} />}
         {sum("objectiveRows") > 0 && <p className="text-sm text-slate-600">Écart à l’objectif de marge selon la référence définie par la direction. <strong>{comparedMarginComplete ? currency(sum("actualMargin") - sum("objectiveMargin")) : "—"}</strong></p>}
       </>}
-      {tab === "activity" && <ActivityOverview activity={activity} year={year} month={month} emphasize={currentMonthLabel} />}
+      {tab === "activity" && <ActivityOverview activity={activity} year={year} month={month} />}
       {tab === "commissions" && <>
-        <Card className="border border-slate-200 shadow-none"><CardContent className="space-y-3 p-5">
+        <Card><CardContent className="space-y-4 p-5">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">{showErp ? "Primes des commerciaux" : isAdmin ? `Primes · ${selectedUserLabel}` : "Mes primes"}</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              {isAdmin
-                ? "Primes validées, calculées sur la marge avant CET des clients apportés."
-                : "Primes validées, calculées sur la marge avant CET de vos clients apportés."}
-            </p>
+            <h2 className="text-lg font-semibold">{showErp ? "Primes des commerciaux" : isAdmin ? `Primes · ${selectedUserLabel}` : "Mes primes"}</h2>
+            <p className="mt-1 text-sm text-slate-600">Les primes confirmées sont figées sur la marge avant CET et rattachées à leur bénéficiaire.</p>
           </div>
-          <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-700">
-            <span>Primes validées de l'année <strong className="tabular-nums">{money(rows.reduce((total, row) => total + row.prime, 0), rows.some((row) => row.commissionRows))}</strong></span>
-            <span aria-hidden className="text-slate-300">·</span>
-            <span>Dernier mois validé <strong>{lastValidated ? MONTHS[lastValidated.month - 1] : "—"}</strong></span>
-            <span aria-hidden className="text-slate-300">·</span>
-            <span>Nombre de clients concernés <strong className="tabular-nums">{validatedMonths.length ? String(concernedClients.size) : "—"}</strong></span>
-          </p>
+          <FinanceMetrics items={[["Primes confirmées", money(sum("prime"), sum("commissionRows"))],
+            ...(showEstimate ? [["Estimation indicative", estimable.length ? currency(estimable.reduce((total, item) => total + (item.amount ?? 0), 0)) : "Non estimable"]] as [string, string][] : [])]} />
+          {showEstimate && <p className="text-sm text-slate-600">Mois en cours. Le montant dépend du CA planning, de la dernière marge confirmée et du barème applicable.</p>}
         </CardContent></Card>
+        {showEstimate && estimated.length > 0 && <FinanceTable title="Estimation indicative par client"
+          headings={["Client", "Dernier mois confirmé", "CA planning", "Estimation indicative"]}
+          rows={estimated.map((item) => [item.clientName, item.lastConfirmedPeriod ?? "—", planningLabel(item.planningRevenue, currency),
+            item.amount === null ? "Non estimable" : currency(item.amount)])} />}
         {sum("commissionRows") > 0 && <CommissionMonthTable
           rows={visible.filter((row) => row.commissionRows)}
           year={year}
@@ -385,20 +364,20 @@ function CommissionMonthTable({ rows, year, emphasize, total, details, detailsEr
   commercialName: (id: string | null) => string;
 }) {
   const detailHeadings = ["Client", ...(showCommercial ? ["Commercial"] : []), "CA", "Marge avant CET", "Taux", "Prime"];
-  return <Card className="overflow-hidden border border-slate-200 shadow-none">
-    <div className="border-b border-slate-200 px-4 py-3">
-      <h2 className="text-sm font-semibold text-slate-900">Primes validées par mois</h2>
+  return <Card className="overflow-hidden">
+    <div className="bg-slate-800 px-4 py-3 text-white">
+      <h2 className="text-sm font-semibold">Primes confirmées par mois</h2>
     </div>
     <CardContent className="p-0">
       <div className="overflow-x-auto">
         <table className="w-full min-w-max text-sm">
-          <thead className="bg-slate-50 text-slate-500">
+          <thead className="bg-slate-50 text-slate-700">
             <tr>
-              <th scope="col" className="px-3 py-2 text-left text-xs font-medium">Mois</th>
-              <th scope="col" className="px-3 py-2 text-right text-xs font-medium">Montant</th>
+              <th scope="col" className="px-3 py-2 text-left">Mois</th>
+              <th scope="col" className="px-3 py-2 text-right">Montant</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y">
             {rows.map((row) => {
               const period = `${year}-${String(row.month).padStart(2, "0")}`;
               const label = MONTHS[row.month - 1];
@@ -408,13 +387,13 @@ function CommissionMonthTable({ rows, year, emphasize, total, details, detailsEr
               const revenueTotal = lines.reduce((sum, line) => sum + Number(line.chiffre_affaires), 0);
               const marginTotal = lines.reduce((sum, line) => sum + Number(line.marge), 0);
               return <Fragment key={period}>
-                <tr className={label === emphasize ? "bg-[#F8FAFC] font-medium shadow-[inset_2px_0_0_#1F2937]" : undefined}>
-                  <th scope="row" className="px-3 py-2 text-left font-medium text-slate-900">
-                    <button type="button" className="text-left hover:text-[#840404]" aria-expanded={open} onClick={() => onToggle(period)}>
+                <tr className={label === emphasize ? "bg-blue-50" : "even:bg-slate-50"}>
+                  <th scope="row" className="px-3 py-2 text-left font-medium">
+                    <button type="button" className="text-left text-[#840404] hover:underline" aria-expanded={open} onClick={() => onToggle(period)}>
                       {label}
                     </button>
                   </th>
-                  <td className="px-3 py-2 text-right tabular-nums text-slate-800">{currency(row.prime)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{currency(row.prime)}</td>
                 </tr>
                 {open && <tr>
                   <td colSpan={2} className="bg-slate-50 px-3 py-3">
@@ -422,27 +401,27 @@ function CommissionMonthTable({ rows, year, emphasize, total, details, detailsEr
                     {!detailsError && details === null && <p role="status" className="text-sm text-slate-600">Chargement du détail…</p>}
                     {!detailsError && details !== null && lines.length === 0 && <p className="text-sm text-slate-600">Aucune ligne de prime pour ce mois.</p>}
                     {!detailsError && details !== null && lines.length > 0 && <table className="w-full min-w-max text-sm">
-                      <thead>
-                        <tr>{detailHeadings.map((heading, index) => <th key={heading} scope="col" className={index < (showCommercial ? 2 : 1) ? "px-2 py-1.5 text-left text-xs font-medium text-slate-500" : "px-2 py-1.5 text-right text-xs font-medium text-slate-500"}>{heading}</th>)}</tr>
+                      <thead className="bg-white text-slate-700">
+                        <tr>{detailHeadings.map((heading, index) => <th key={heading} scope="col" className={index < (showCommercial ? 2 : 1) ? "px-2 py-1.5 text-left" : "px-2 py-1.5 text-right"}>{heading}</th>)}</tr>
                       </thead>
-                      <tbody>
-                        {lines.map((line, index) => <tr key={`${line.etablissement_id}-${line.prime_beneficiaire_id ?? "none"}-${index}`} className="border-t border-slate-200">
-                          <td className="px-2 py-1.5 text-left text-slate-900">{line.nom || "Établissement"}</td>
-                          {showCommercial && <td className="px-2 py-1.5 text-left text-slate-700">{commercialName(line.prime_beneficiaire_id)}</td>}
-                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-800">{currency(Number(line.chiffre_affaires))}</td>
-                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-800">{currency(Number(line.marge))}</td>
-                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-800">{line.prime_taux === null ? "—" : percent(Number(line.prime_taux))}</td>
-                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-900">{currency(Number(line.prime_montant))}</td>
+                      <tbody className="divide-y">
+                        {lines.map((line, index) => <tr key={`${line.etablissement_id}-${line.prime_beneficiaire_id ?? "none"}-${index}`} className="even:bg-white">
+                          <td className="px-2 py-1.5 text-left">{line.nom || "Établissement"}</td>
+                          {showCommercial && <td className="px-2 py-1.5 text-left">{commercialName(line.prime_beneficiaire_id)}</td>}
+                          <td className="px-2 py-1.5 text-right tabular-nums">{currency(Number(line.chiffre_affaires))}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{currency(Number(line.marge))}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{line.prime_taux === null ? "—" : percent(Number(line.prime_taux))}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums font-medium">{currency(Number(line.prime_montant))}</td>
                         </tr>)}
                       </tbody>
                       <tfoot>
-                        <tr className="border-t border-slate-300 font-semibold">
-                          <td className="px-2 py-1.5 text-left text-slate-900">Total</td>
+                        <tr className="border-t font-semibold">
+                          <td className="px-2 py-1.5 text-left">Total</td>
                           {showCommercial && <td />}
-                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-900">{currency(revenueTotal)}</td>
-                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-900">{currency(marginTotal)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{currency(revenueTotal)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{currency(marginTotal)}</td>
                           <td />
-                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-900">{currency(primeTotal)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{currency(primeTotal)}</td>
                         </tr>
                       </tfoot>
                     </table>}
@@ -450,9 +429,9 @@ function CommissionMonthTable({ rows, year, emphasize, total, details, detailsEr
                 </tr>}
               </Fragment>;
             })}
-            <tr className="border-t border-slate-200 bg-slate-50 font-semibold">
-              <th scope="row" className="px-3 py-2 text-left text-slate-900">Total</th>
-              <td className="px-3 py-2 text-right tabular-nums text-slate-900">{total}</td>
+            <tr className="border-t bg-slate-50 font-semibold">
+              <th scope="row" className="px-3 py-2 text-left">Total</th>
+              <td className="px-3 py-2 text-right tabular-nums">{total}</td>
             </tr>
           </tbody>
         </table>
@@ -462,39 +441,35 @@ function CommissionMonthTable({ rows, year, emphasize, total, details, detailsEr
 }
 
 function FinanceMetrics({ items }: { items: [string, string][] }) {
-  return <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-2.5">
-    {items.map(([label, value]) => <div key={label} className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-3">
-      <dt className="text-xs font-medium text-slate-600">{label}</dt>
-      <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-950">{value}</dd>
+  const columns = items.length === 5 ? "xl:grid-cols-5" : "xl:grid-cols-4";
+  return <dl className={`grid grid-cols-2 items-stretch gap-2.5 ${columns}`}>
+    {items.map(([label, value]) => <div key={label} className="flex h-full min-h-[5.75rem] min-w-0 flex-col rounded-xl border border-slate-200 bg-white px-3 py-3">
+      <dt className="line-clamp-2 min-h-10 text-xs font-medium leading-5 text-slate-600">{label}</dt>
+      <dd className="mt-auto pt-2 text-lg font-semibold tabular-nums leading-6 text-slate-950">{value}</dd>
     </div>)}
   </dl>;
 }
 
-function FinanceTable({ title, headings, rows, description, emphasize, total }: { title: string; headings: string[]; rows: string[][]; description?: string; emphasize?: string; total?: string[] }) {
-  return <Card className="overflow-hidden border border-slate-200 shadow-none">
-    <div className="border-b border-slate-200 px-4 py-3">
-      <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-      {description && <p className="mt-1 text-xs text-slate-500">{description}</p>}
+function FinanceTable({ title, headings, rows, description }: { title: string; headings: string[]; rows: string[][]; description?: string }) {
+  return <Card className="overflow-hidden">
+    <div className="bg-slate-800 px-4 py-3 text-white">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      {description && <p className="mt-1 text-xs text-slate-200">{description}</p>}
     </div>
     <CardContent className="p-0">
     <div className="overflow-x-auto">
       <table className="w-full min-w-max text-sm">
-        <thead className="bg-slate-50 text-slate-500"><tr>{headings.map((label, index) => <th key={label} scope="col" className={index === 0 ? "px-3 py-2 text-left text-xs font-medium" : "px-3 py-2 text-right text-xs font-medium"}>{label}</th>)}</tr></thead>
-        <tbody className="divide-y divide-slate-100">{rows.map(([label, ...cells], index) => <tr key={`${label}-${index}`} className={label === emphasize ? "bg-[#F8FAFC] font-medium shadow-[inset_2px_0_0_#1F2937]" : undefined}>
-          <th scope="row" className="px-3 py-2 text-left font-medium text-slate-900">{label}</th>
-          {cells.map((value, cellIndex) => <td className="px-3 py-2 text-right tabular-nums text-slate-800" key={headings[cellIndex + 1]}>{value}</td>)}
-        </tr>)}
-        {total && <tr className="border-t border-slate-200 bg-slate-50 font-semibold">
-          <th scope="row" className="px-3 py-2 text-left text-slate-900">Total</th>
-          {total.map((value, index) => <td className="px-3 py-2 text-right tabular-nums text-slate-900" key={headings[index + 1] ?? index}>{value}</td>)}
-        </tr>}
-        </tbody>
+        <thead className="bg-slate-50 text-slate-700"><tr>{headings.map((label, index) => <th key={label} scope="col" className={index === 0 ? "px-3 py-2 text-left" : "px-3 py-2 text-right"}>{label}</th>)}</tr></thead>
+        <tbody className="divide-y">{rows.map(([label, ...cells], index) => <tr key={`${label}-${index}`} className="even:bg-slate-50">
+          <th scope="row" className="px-3 py-2 text-left font-medium">{label}</th>
+          {cells.map((value, index) => <td className="px-3 py-2 text-right tabular-nums" key={headings[index + 1]}>{value}</td>)}
+        </tr>)}</tbody>
       </table>
     </div>
   </CardContent></Card>;
 }
 
-function ActivityOverview({ activity, year, month, emphasize }: { activity: ActivityItem[]; year: number; month: string; emphasize?: string }) {
+function ActivityOverview({ activity, year, month }: { activity: ActivityItem[]; year: number; month: string }) {
   const kinds = Object.keys(ACTIONS) as ActionKind[];
   const byMonth = new Map(activity.map((item) => [`${item.period_code}|${item.action_type}`, item]));
   const periods = MONTHS.map((label, index) => ({ label, month: String(index + 1).padStart(2, "0") }))
@@ -524,9 +499,7 @@ function ActivityOverview({ activity, year, month, emphasize }: { activity: Acti
       </BarChart></ResponsiveContainer></div>
     </CardContent></Card>}
     <FinanceTable title="Actions réalisées et objectifs" headings={["Période", ...kinds.map((kind) => ACTIONS[kind])]}
-      description="Chaque cellule indique les actions réalisées et l’objectif quand il est renseigné. Le prévisionnel n’est pas additionné à ces actions."
-      emphasize={emphasize}
-      rows={periods.map((period) => [period.label, ...items(period.month).map((value) => value?.target != null ? `${value.done} / ${value.target}` : `${value?.done ?? 0} / —`)])}
-      total={totals.map(([, value]) => value)} />
+      description="Chaque cellule indique les actions réalisées et l’objectif quand il est renseigné."
+      rows={periods.map((period) => [period.label, ...items(period.month).map((value) => value?.target != null ? `${value.done} / ${value.target}` : `${value?.done ?? 0} / —`)])} />
   </section>;
 }

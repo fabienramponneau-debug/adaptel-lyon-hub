@@ -207,7 +207,7 @@ export const EstablishmentTimeline = ({
       <Card className="bg-white rounded-2xl border border-slate-200/80 shadow-sm">
         <CardContent className="p-6">
           <div className="flex items-center gap-3 mb-6">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md border border-slate-200 bg-white">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 flex items-center justify-center">
               <Clock className="h-5 w-5 text-slate-600" />
             </div>
             <div>
@@ -243,8 +243,8 @@ export const EstablishmentTimeline = ({
         {/* Titre de section */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md border border-slate-200 bg-white">
-              <Clock className="h-5 w-5 text-slate-400" />
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#840404] to-[#a00606] flex items-center justify-center shadow-sm">
+              <Clock className="h-5 w-5 text-white" />
             </div>
             <div>
               <h3 className="font-semibold text-slate-900 text-lg">

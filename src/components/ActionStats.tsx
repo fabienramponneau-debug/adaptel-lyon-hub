@@ -18,10 +18,10 @@ export function ActionStats({ actions }: ActionStatsProps) {
   };
 
   const statItems = [
-    { label: "Phoning", count: stats.phoning, icon: Phone, color: "text-slate-400" },
-    { label: "Mailing", count: stats.mailing, icon: Mail, color: "text-slate-400" },
-    { label: "Visites", count: stats.visite, icon: MapPin, color: "text-slate-400" },
-    { label: "RDV", count: stats.rdv, icon: Calendar, color: "text-slate-400" },
+    { label: "Phoning", count: stats.phoning, icon: Phone, color: "text-blue-600" },
+    { label: "Mailing", count: stats.mailing, icon: Mail, color: "text-purple-600" },
+    { label: "Visites", count: stats.visite, icon: MapPin, color: "text-green-600" },
+    { label: "RDV", count: stats.rdv, icon: Calendar, color: "text-orange-600" },
   ];
 
   return (

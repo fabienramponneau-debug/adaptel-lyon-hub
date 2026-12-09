@@ -65,9 +65,11 @@ const getTypeLabel = (type: Suggestion["type"]) => {
 const getPriorityClasses = (priorite: Suggestion["priorite"]) => {
   switch (priorite) {
     case "haute":
+      return "bg-red-50 text-red-700 border-red-200";
     case "normale":
+      return "bg-blue-50 text-blue-700 border-blue-200";
     case "basse":
-      return "border-slate-200 bg-white text-slate-600";
+      return "bg-slate-50 text-slate-700 border-slate-200";
     default:
       return "bg-slate-50 text-slate-700 border-slate-200";
   }

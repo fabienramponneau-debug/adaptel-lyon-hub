@@ -3,13 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { Loader2 } from "lucide-react";
+import { Map as MapIcon, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import MapEstablishmentModal from "@/components/MapEstablishmentModal";
-import { PageHeader } from "@/components/PageHeader";
 
 type EstablishmentStatus = "prospect" | "client" | "ancien_client";
 
@@ -327,7 +326,21 @@ const MapPage = () => {
   return (
     <div className="space-y-6 flex flex-col h-[calc(100vh-100px)]">
       {/* Header */}
-      <PageHeader title="Carte" subtitle="Visualisation géographique avec filtres, recherche et prospection rapide." />
+      <div className="flex flex-col gap-2 mb-2">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-[#840404]/10 rounded-lg">
+            <MapIcon className="h-6 w-6 text-[#840404]" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">
+              Carte des Établissements
+            </h1>
+            <p className="text-slate-600 text-sm">
+              Visualisation géographique avec filtres, recherche et prospection rapide.
+            </p>
+          </div>
+        </div>
+      </div>
 
       {/* Filtres & recherche */}
       <Card className="border border-slate-200 shadow-sm p-4">

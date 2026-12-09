@@ -18,6 +18,10 @@ import {
   Bell,
   ChevronLeft,
   ChevronRight,
+  Lightbulb,
+  TrendingUp,
+  LayoutDashboard,
+  Target,
 } from "lucide-react";
 import {
   format,
@@ -34,8 +38,8 @@ import { fr } from "date-fns/locale";
 import { SuggestionCard } from "@/components/SuggestionCard";
 import { SuggestionForm } from "@/components/SuggestionForm";
 import { EstablishmentSheet } from "@/components/EstablishmentSheet";
+import { Badge } from "@/components/ui/badge";
 import { useUserView } from "@/contexts/UserViewContext";
-import { PageHeader } from "@/components/PageHeader";
 import { readPortfolioPages } from "@/lib/portfolio";
 import { planningLabel } from "@/lib/reporting-finance";
 
@@ -467,26 +471,19 @@ const Dashboard = () => {
   };
 
   const getActionIcon = (type: string) => {
-    const className = "h-4 w-4 text-slate-400";
     switch (type) {
       case "phoning":
-        return <Phone className={className} />;
+        return <Phone className="h-4 w-4 text-blue-600" />;
       case "mailing":
-        return <Mail className={className} />;
+        return <Mail className="h-4 w-4 text-green-600" />;
       case "visite":
-        return <MapPin className={className} />;
+        return <MapPin className="h-4 w-4 text-purple-600" />;
       case "rdv":
-        return <Calendar className={className} />;
+        return <Calendar className="h-4 w-4 text-orange-600" />;
       default:
-        return <Bell className={className} />;
+        return <Bell className="h-4 w-4 text-gray-600" />;
     }
   };
-
-  const statusPill = (label: string) => (
-    <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
-      {label}
-    </span>
-  );
 
   const getActionLabel = (type: string) => {
     const labels: Record<string, string> = {
@@ -522,24 +519,35 @@ const Dashboard = () => {
     const icon = getActionIcon(action.type);
 
     return (
-      <button
-        type="button"
+      <div
         key={action.id}
-        className="flex w-full items-start gap-3 rounded-md border border-slate-200 bg-white px-3 py-2.5 text-left hover:bg-slate-50"
+        className="flex items-start gap-3 p-3 rounded-lg border border-gray-100 bg-white hover:border-blue-200 hover:shadow-sm transition-all duration-200 cursor-pointer group"
         onClick={() => openEstablishment(action.etablissement_id)}
       >
-        <span className="mt-0.5">{icon}</span>
-        <span className="min-w-0 flex-1 space-y-1">
-          <span className="flex items-center justify-between gap-2">
-            <span className="truncate text-sm font-medium text-slate-900">{nom}</span>
-            <span className="whitespace-nowrap text-xs text-slate-500">{dateLabel}</span>
-          </span>
-          {statusPill(label)}
+        <div className="mt-0.5 p-1.5 rounded-lg bg-blue-50 group-hover:bg-blue-100 transition-colors">
+          {icon}
+        </div>
+        <div className="flex-1 min-w-0 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-semibold text-sm truncate text-gray-900 group-hover:text-blue-700 transition-colors">
+              {nom}
+            </p>
+            <span className="text-xs text-gray-500 whitespace-nowrap bg-gray-50 px-2 py-1 rounded-full">
+              {dateLabel}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary" className="text-xs font-medium">
+              {label}
+            </Badge>
+          </div>
           {action.commentaire && (
-            <span className="line-clamp-2 block text-xs text-slate-500">{action.commentaire}</span>
+            <p className="text-xs text-gray-600 line-clamp-2 mt-1">
+              {action.commentaire}
+            </p>
           )}
-        </span>
-      </button>
+        </div>
+      </div>
     );
   };
 
@@ -553,24 +561,38 @@ const Dashboard = () => {
     const icon = getActionIcon(action.type);
 
     return (
-      <button
-        type="button"
+      <div
         key={action.id}
-        className="flex w-full items-start gap-3 rounded-md border border-slate-200 bg-white px-3 py-2.5 text-left hover:bg-slate-50"
+        className="flex items-start gap-3 p-3 rounded-lg border border-gray-100 bg-white hover:border-orange-200 hover:shadow-sm transition-all duration-200 cursor-pointer group"
         onClick={() => openEstablishment(action.etablissement_id)}
       >
-        <span className="mt-0.5">{icon}</span>
-        <span className="min-w-0 flex-1 space-y-1">
-          <span className="flex items-center justify-between gap-2">
-            <span className="truncate text-sm font-medium text-slate-900">{nom}</span>
-            <span className="whitespace-nowrap text-xs text-slate-500">{dateLabel}</span>
-          </span>
-          {statusPill(`Rappel · ${label}`)}
+        <div className="mt-0.5 p-1.5 rounded-lg bg-orange-50 group-hover:bg-orange-100 transition-colors">
+          {icon}
+        </div>
+        <div className="flex-1 min-w-0 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-semibold text-sm truncate text-gray-900 group-hover:text-orange-700 transition-colors">
+              {nom}
+            </p>
+            <span className="text-xs text-gray-500 whitespace-nowrap bg-gray-50 px-2 py-1 rounded-full">
+              {dateLabel}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge
+              variant="secondary"
+              className="text-xs font-medium bg-orange-100 text-orange-800"
+            >
+              Rappel · {label}
+            </Badge>
+          </div>
           {action.commentaire && (
-            <span className="line-clamp-2 block text-xs text-slate-500">{action.commentaire}</span>
+            <p className="text-xs text-gray-600 line-clamp-2 mt-1">
+              {action.commentaire}
+            </p>
           )}
-        </span>
-      </button>
+        </div>
+      </div>
     );
   };
 
@@ -668,49 +690,83 @@ const Dashboard = () => {
       : `Semaine ${meta.weekNumber}`;
 
     return (
-      <Card className="border border-slate-200 bg-white shadow-none">
-        <CardHeader className="border-b border-slate-200 pb-3">
+      <Card className="border border-gray-200 shadow-sm hover:shadow-md transition-shadow.duration-200">
+        <CardHeader className="pb-3 bg-gradient-to-r from-gray-50 to-white border-b border-gray-100">
           <div className="flex items-center justify-between gap-2">
-            <CardTitle className="text-sm font-semibold text-slate-900">{title}</CardTitle>
-            {statusPill(weekLabel)}
+            <CardTitle className="flex items-center gap-3 text-sm font-semibold text-gray-900">
+              <div className="p-1.5 rounded-lg bg-blue-50">
+                <Calendar className="h-4 w-4 text-blue-600" />
+              </div>
+              <span>{title}</span>
+            </CardTitle>
+            <Badge variant="outline" className="text-[10px] h-6 px-2">
+              {weekLabel}
+            </Badge>
           </div>
-          <div className="mt-4 grid grid-cols-2 divide-x divide-slate-200">
-            <div className="pr-3">
-              <div className="text-xs text-slate-500">Visites</div>
-              <div className="text-lg font-semibold tabular-nums text-slate-900">{visites}</div>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+              <div className="flex.items-center gap-2 mb-1">
+                <div className="p-1 rounded-lg bg-purple-50">
+                  <MapPin className="h-3 w-3 text-purple-600" />
+                </div>
+                <span className="text-xs font-medium text-gray-600">
+                  Visites
+                </span>
+              </div>
+              <div className="text-lg font-bold text-gray-900">
+                {visites}
+              </div>
             </div>
-            <div className="pl-3">
-              <div className="text-xs text-slate-500">RDV</div>
-              <div className="text-lg font-semibold tabular-nums text-slate-900">{rdv}</div>
+            <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+              <div className="flex.items-center gap-2 mb-1">
+                <div className="p-1 rounded-lg bg-orange-50">
+                  <Calendar className="h-3 w-3 text-orange-600" />
+                </div>
+                <span className="text-xs font-medium text-gray-600">
+                  RDV
+                </span>
+              </div>
+              <div className="text-lg font-bold text-gray-900">
+                {rdv}
+              </div>
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4 p-4">
-          <div>
-            <div className="mb-1 text-xs font-medium text-slate-500">Journées de prospection</div>
-            <div className="text-sm text-slate-700">{prospectionDaysLabel}</div>
+
+        <CardContent className="p-4 space-y-4">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-gray-700 mb-2">
+              Journées de prospection
+            </div>
+            <div className="text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-2">
+              {prospectionDaysLabel}
+            </div>
           </div>
+
           <div className="space-y-3">
             {["phoning", "mailing", "visite", "rdv"].map((type) => {
               const arr = byType[type] || [];
               if (arr.length === 0) return null;
               return (
-                <div key={type} className="space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                <div key={type} className="space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-gray-700">
                     {getActionIcon(type)}
                     <span>{getActionLabel(type)}</span>
-                    {statusPill(String(arr.length))}
+                    <Badge variant="outline" className="text-[10px] h-4">
+                      {arr.length}
+                    </Badge>
                   </div>
                   <ul className="space-y-1">
                     {arr.map((a) => (
-                      <li key={a.id}>
-                        <button
-                          type="button"
-                          className="w-full truncate pl-6 text-left text-xs text-slate-600 hover:text-slate-900"
-                          onClick={() => openEstablishment(a.etablissement_id)}
-                        >
-                          {a.etablissement?.nom || "Établissement inconnu"}
-                        </button>
+                      <li
+                        key={a.id}
+                        className="text-xs text-gray-600 truncate cursor-pointer hover:text-blue-600 hover:font-medium transition-all.duration-150 pl-4"
+                        onClick={() =>
+                          openEstablishment(a.etablissement_id)
+                        }
+                      >
+                        {a.etablissement?.nom ||
+                          "Établissement inconnu"}
                       </li>
                     ))}
                   </ul>
@@ -718,8 +774,14 @@ const Dashboard = () => {
               );
             })}
           </div>
+
           {list.length === 0 && (
-            <p className="py-6 text-center text-xs text-slate-500">Aucune action planifiée</p>
+            <div className="text-center py-6">
+              <div className="text-gray-400 mb-2">📅</div>
+              <p className="text-xs text-gray-500">
+                Aucune action planifiée
+              </p>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -727,7 +789,13 @@ const Dashboard = () => {
   };
 
   if (loadingUserView) {
-    return <p className="text-sm text-slate-500">Chargement de la vue utilisateur...</p>;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50/30">
+        <div className="text-center text-gray-600">
+          Chargement de la vue utilisateur...
+        </div>
+      </div>
+    );
   }
 
   const monthLabel = format(new Date(), "MMMM yyyy", { locale: fr });
@@ -738,48 +806,48 @@ const Dashboard = () => {
       : monthFacts.actionTarget === null
         ? "Pas d'objectif"
         : `${monthActionsDone} / ${monthFacts.actionTarget}`;
-  const monthIndicators: { label: string; value: string; pill?: string; pillClass?: string }[] = [
-    { label: "Objectif CA", value: monthFacts?.objective ?? "…" },
-    { label: "CA planning", value: monthFacts?.planning ?? "…", pill: "Planning", pillClass: "border-[#b45309]/30 text-[#b45309]" },
-    { label: "Réel ERP", value: monthFacts?.actual ?? "…" },
-    { label: "Actions réalisées / objectif", value: actionsValue },
+  const monthCards: { label: string; value: string; icon: typeof Target; color: string }[] = [
+    { label: "Objectif CA", value: monthFacts?.objective ?? "…", icon: Target, color: "text-slate-700" },
+    { label: "CA planning", value: monthFacts?.planning ?? "…", icon: Calendar, color: "text-orange-600" },
+    { label: "Réel ERP", value: monthFacts?.actual ?? "…", icon: TrendingUp, color: "text-client" },
+    { label: "Actions réalisées / objectif", value: actionsValue, icon: Bell, color: "text-blue-600" },
   ];
 
   return (
-    <div className="mx-auto max-w-[1320px] space-y-6">
-      <PageHeader title="Tableau de bord" subtitle="Vue d'ensemble de l'activité commerciale" />
+    <div className="min-h-screen bg-gradient-to-br.from-gray-50 to-blue-50/30 p-6 space-y-8">
+      {/* HEADER */}
+      <div className="flex flex-col gap-2 mb-2">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-[#840404]/10 rounded-lg">
+            <LayoutDashboard className="h-6 w-6 text-[#840404]" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">
+              Tableau de Bord
+            </h1>
+            <p className="text-slate-600">
+              Vue d&apos;ensemble de l&apos;activité commerciale
+            </p>
+          </div>
+        </div>
+      </div>
 
-      <Card className="border border-slate-200 bg-white shadow-none">
-        <CardHeader className="border-b border-slate-200 pb-3">
-          <CardTitle className="text-sm font-semibold text-slate-900">Mois en cours</CardTitle>
-          <p className="text-xs capitalize text-slate-500">{monthLabel}</p>
-        </CardHeader>
-        <CardContent className="p-0">
-          <dl className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
-            {monthIndicators.map((item, index) => (
-              <div
-                key={item.label}
-                className={index > 0 ? "border-t border-slate-200 px-5 py-4 xl:border-l xl:border-t-0" : "px-5 py-4"}
-              >
-                <dt className="flex items-center gap-2 text-xs text-slate-500">
-                  <span>{item.label}</span>
-                  {item.pill ? (
-                    <span className={`rounded-full border bg-white px-1.5 py-0.5 text-[10px] font-medium ${item.pillClass}`}>
-                      {item.pill}
-                    </span>
-                  ) : null}
-                </dt>
-                <dd className={`mt-1 text-xl font-semibold tabular-nums ${
-                  item.value.includes("€") && item.label === "Objectif CA" ? "text-[#1F2937]"
-                  : item.value.includes("€") && item.label === "CA planning" ? "text-[#b45309]"
-                  : item.value.includes("€") && item.label === "Réel ERP" ? "text-[#047857]"
-                  : "text-slate-900"
-                }`}>{item.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </CardContent>
-      </Card>
+      <section className="space-y-3" aria-label="Mois en cours">
+        <h2 className="text-sm font-semibold capitalize text-slate-700">Mois en cours · {monthLabel}</h2>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {monthCards.map((item) => (
+            <Card key={item.label}>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">{item.label}</CardTitle>
+                <item.icon className={`h-4 w-4 ${item.color}`} />
+              </CardHeader>
+              <CardContent>
+                <div className={`text-2xl font-bold tabular-nums ${item.color}`}>{item.value}</div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </section>
 
       {/* STATS FULL WIDTH */}
       <DashboardStats
@@ -790,17 +858,26 @@ const Dashboard = () => {
 
       {/* SECTION 1 : SUIVI OPÉRATIONNEL */}
       <section className="space-y-4">
-        <Card className="border border-slate-200 bg-white shadow-none">
-          <CardHeader className="flex flex-col gap-3 border-b border-slate-200 pb-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">Suivi opérationnel</h2>
-                <p className="text-xs text-slate-500">Actions à venir, rappels et suggestions globales</p>
+        <Card className="border border-gray-200 shadow-sm">
+          <CardHeader className="pb-3 bg-white border-b border-gray-100 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-white shadow-sm border border-gray-200">
+                  <Calendar className="h-5 w-5 text-blue-600" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-semibold text-gray-900">
+                    Suivi opérationnel
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    Actions à venir, rappels et suggestions globales
+                  </p>
+                </div>
               </div>
 
               {/* Période (pour actions/rappels) */}
               <div className="flex items-center gap-2">
-                <div className="inline-flex items-center rounded-md border border-slate-200 bg-white px-1 py-1 text-xs text-slate-600">
+                <div className="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-2 py-1 text-xs text-gray-600">
                   <button
                     type="button"
                     onClick={() => setPeriodOffset((o) => o - 1)}
@@ -826,16 +903,30 @@ const Dashboard = () => {
           <CardContent className="pt-4">
             <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
               {/* Actions à venir */}
-              <Card className="border border-slate-200 bg-white shadow-none">
-                <CardHeader className="border-b border-slate-200 pb-3">
+              <Card className="border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200">
+                <CardHeader className="pb-3 bg-gradient-to-r from-blue-50 to-white border-b border-gray-100">
                   <div className="flex items-center justify-between">
-                    <CardTitle className="text-sm font-semibold text-slate-900">Actions à venir</CardTitle>
-                    {upcomingActions.length > 0 && statusPill(String(upcomingActions.length))}
+                    <CardTitle className="flex items-center gap-3 text-base font-semibold text-gray-900">
+                      <div className="p-2 rounded-lg bg-blue-100">
+                        <Calendar className="h-5 w-5 text-blue-600" />
+                      </div>
+                      <span>Actions à venir</span>
+                    </CardTitle>
+                    {upcomingActions.length > 0 && (
+                      <Badge className="bg-blue-600 text-white hover:bg-blue-700">
+                        {upcomingActions.length}
+                      </Badge>
+                    )}
                   </div>
                 </CardHeader>
                 <CardContent className="p-4">
                   {upcomingActions.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-slate-500">Aucune action planifiée sur cette période</p>
+                    <div className="text-center py-8">
+                      <div className="text-gray-400 mb-2">📅</div>
+                      <p className="text-sm text-gray-500">
+                        Aucune action planifiée sur cette période
+                      </p>
+                    </div>
                   ) : (
                     <div className="space-y-3 max-h-96 overflow-y-auto pr-2">
                       {upcomingActions.map((action) =>
@@ -847,16 +938,30 @@ const Dashboard = () => {
               </Card>
 
               {/* Rappels */}
-              <Card className="border border-slate-200 bg-white shadow-none">
-                <CardHeader className="border-b border-slate-200 pb-3">
+              <Card className="border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200">
+                <CardHeader className="pb-3 bg-gradient-to-r from-orange-50 to.white border-b border-gray-100">
                   <div className="flex items-center justify-between">
-                    <CardTitle className="text-sm font-semibold text-slate-900">Rappels</CardTitle>
-                    {reminders.length > 0 && statusPill(String(reminders.length))}
+                    <CardTitle className="flex items-center gap-3 text-base font-semibold text-gray-900">
+                      <div className="p-2 rounded-lg bg-orange-100">
+                        <Bell className="h-5 w-5 text-orange-600" />
+                      </div>
+                      <span>Rappels</span>
+                    </CardTitle>
+                    {reminders.length > 0 && (
+                      <Badge className="bg-orange-600 text-white hover:bg-orange-700">
+                        {reminders.length}
+                      </Badge>
+                    )}
                   </div>
                 </CardHeader>
                 <CardContent className="p-4">
                   {reminders.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-slate-500">Aucun rappel sur cette période</p>
+                    <div className="text-center py-8">
+                      <div className="text-gray-400 mb-2">🔔</div>
+                      <p className="text-sm text-gray-500">
+                        Aucun rappel sur cette période
+                      </p>
+                    </div>
                   ) : (
                     <div className="space-y-3 max-h-96 overflow-y-auto pr-2">
                       {reminders.map((action) =>
@@ -868,20 +973,33 @@ const Dashboard = () => {
               </Card>
 
               {/* Suggestions (globales) */}
-              <Card className="border border-slate-200 bg-white shadow-none">
-                <CardHeader className="border-b border-slate-200 pb-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <CardTitle className="text-sm font-semibold text-slate-900">Suggestions</CardTitle>
-                      {activeSuggestionsCount > 0 && statusPill(String(activeSuggestionsCount))}
+              <Card className="border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200">
+                <CardHeader className="pb-3 bg-gradient-to-r from-amber-50 to-white border-b border-gray-100">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <CardTitle className="flex items-center gap-3 text-base font-semibold text-gray-900">
+                        <div className="p-2 rounded-lg bg-amber-100">
+                          <Lightbulb className="h-5 w-5 text-amber-600" />
+                        </div>
+                        <span>Suggestions</span>
+                      </CardTitle>
+                      {activeSuggestionsCount > 0 && (
+                        <Badge className="bg-amber-600 text-white hover:bg-amber-700">
+                          {activeSuggestionsCount}
+                        </Badge>
+                      )}
                     </div>
                     <SuggestionForm onSuccess={refreshAll} />
                   </div>
                 </CardHeader>
                 <CardContent className="p-4">
                   {suggestions.length === 0 ? (
-                    <div className="py-8 text-center">
-                      <p className="mb-4 text-sm text-slate-500">Aucune suggestion pour le moment</p>
+                    <div className="text-center py-8">
+                      <div className="text-gray-400 mb-2">💡</div>
+                      <p className="text-sm text-gray-500 mb-4">
+                        Aucune suggestion pour le moment
+                      </p>
+                      {/* ✅ c’est cette ligne qui cassait, corrigée */}
                       <SuggestionForm onSuccess={refreshAll} />
                     </div>
                   ) : (
@@ -904,17 +1022,26 @@ const Dashboard = () => {
 
       {/* SECTION 2 : SYNTHÈSE D'ACTIVITÉ */}
       <section className="space-y-4">
-        <Card className="border border-slate-200 bg-white shadow-none">
-          <CardHeader className="flex flex-col gap-3 border-b border-slate-200 pb-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">Synthèse d&apos;activité</h2>
-                <p className="text-xs text-slate-500">Vue hebdomadaire des actions de prospection</p>
+        <Card className="border border-gray-200 shadow-sm">
+          <CardHeader className="pb-3 bg-white border-b border-gray-100 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-white shadow-sm border border-gray-200">
+                  <TrendingUp className="h-5 w-5 text-green-600" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-semibold text-gray-900">
+                    Synthèse d&apos;activité
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    Vue hebdomadaire des actions de prospection
+                  </p>
+                </div>
               </div>
 
               {/* Navigation semaines pour la synthèse */}
               <div className="flex items-center gap-2">
-                <div className="inline-flex items-center rounded-md border border-slate-200 bg-white px-1 py-1 text-xs text-slate-600">
+                <div className="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-2 py-1 text-xs text-gray-600">
                   <button
                     type="button"
                     onClick={() => setSummaryOffset((o) => o - 1)}
@@ -933,7 +1060,7 @@ const Dashboard = () => {
                   <button
                     type="button"
                     onClick={() => setSummaryOffset((o) => o + 1)}
-                    className="rounded-md p-1 hover:bg-slate-50"
+                    className="p-1 rounded-full hover:bg.white"
                   >
                     <ChevronRight className="h-3 w-3" />
                   </button>

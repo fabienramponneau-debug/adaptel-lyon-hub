@@ -20,6 +20,7 @@ import {
   Calendar as CalendarIcon,
   Bell,
   Lightbulb,
+  Target // Icône pour le titre
 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,8 +36,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { SuggestionCard } from "@/components/SuggestionCard";
 import { SuggestionForm } from "@/components/SuggestionForm";
 import { EstablishmentSheet } from "@/components/EstablishmentSheet";
-import { useUserView } from "@/contexts/UserViewContext";
-import { PageHeader, underlineTabList, underlineTabTrigger } from "@/components/PageHeader";
+import { useUserView } from "@/contexts/UserViewContext"; // Import du contexte UserView
 
 interface Action {
   id: string;
@@ -231,9 +231,9 @@ const Prospection = () => {
   const getActionColor = (type: string) => {
     switch (type) {
       case "phoning":
-        return "border-slate-200 bg-white text-slate-600";
+        return "bg-blue-100 text-blue-800 border-blue-200";
       case "mailing":
-        return "border-slate-200 bg-white text-slate-600";
+        return "bg-purple-100 text-purple-800 border-purple-200";
       case "visite":
         return "bg-emerald-100 text-emerald-800 border-emerald-200";
       case "rdv":
@@ -525,7 +525,21 @@ const Prospection = () => {
   return (
     <div className="space-y-6">
       {/* NOUVEL EN-TÊTE UNIFORMISÉ (Header cohérent) */}
-      <PageHeader title="Prospection" subtitle="Préparez et visualisez vos actions de prospection" />
+      <div className="flex flex-col gap-2 mb-6">
+          <div className="flex items-center gap-3">
+              <div className="p-2 bg-[#840404]/10 rounded-lg">
+                  <Target className="h-6 w-6 text-[#840404]" />
+              </div>
+              <div>
+                  <h1 className="text-2xl font-bold text-slate-900">
+                      Prospection
+                  </h1>
+                  <p className="text-slate-600">
+                      Préparez et visualisez vos actions de prospection
+                  </p>
+              </div>
+          </div>
+      </div>
       {/* FIN DU NOUVEL EN-TÊTE */}
 
       <Tabs
@@ -535,15 +549,23 @@ const Prospection = () => {
         }
         className="w-full"
       >
-        <TabsList className={underlineTabList}>
-          <TabsTrigger value="calendar" className={underlineTabTrigger}>Calendrier</TabsTrigger>
-          <TabsTrigger value="suggestions" className={underlineTabTrigger}>
+        <TabsList className="mb-3">
+          <TabsTrigger value="calendar">Calendrier</TabsTrigger>
+          <TabsTrigger value="suggestions">
             Suggestions
-            {activeSuggestionsCount > 0 && <span className="ml-2 text-xs text-slate-400">{activeSuggestionsCount}</span>}
+            {activeSuggestionsCount > 0 && (
+              <span className="ml-2 inline-flex h-5 min-w-[22px] items-center justify-center rounded-full bg-slate-900 text-white text-[11px] px-1">
+                {activeSuggestionsCount}
+              </span>
+            )}
           </TabsTrigger>
-          <TabsTrigger value="reminders" className={underlineTabTrigger}>
+          <TabsTrigger value="reminders">
             Rappels
-            {activeRemindersCount > 0 && <span className="ml-2 text-xs text-slate-400">{activeRemindersCount}</span>}
+            {activeRemindersCount > 0 && (
+              <span className="ml-2 inline-flex h-5 min-w-[22px] items-center justify-center rounded-full bg-slate-900 text-white text-[11px] px-1">
+                {activeRemindersCount}
+              </span>
+            )}
           </TabsTrigger>
         </TabsList>
 
@@ -553,7 +575,7 @@ const Prospection = () => {
             <CardHeader className="pb-4">
               <div className="flex items-center justify-between">
                 <CardTitle className="flex items-center gap-2 text-[15px]">
-                  <CalendarIcon className="h-5 w-5 text-slate-400" />
+                  <CalendarIcon className="h-5 w-5 text-[#840404]" />
                   <span>Calendrier de prospection</span>
                 </CardTitle>
                 <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -574,7 +596,7 @@ const Prospection = () => {
           <Card className="border border-slate-200 shadow-sm">
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle className="flex items-center gap-2 text-[15px]">
-                <Lightbulb className="h-5 w-5 text-slate-400" />
+                <Lightbulb className="h-5 w-5 text-[#840404]" />
                 <span>Suggestions de prospection</span>
               </CardTitle>
               <SuggestionForm onSuccess={refreshAll} />
@@ -604,7 +626,7 @@ const Prospection = () => {
           <Card className="border border-slate-200 shadow-sm">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-[15px]">
-                <Bell className="h-5 w-5 text-slate-400" />
+                <Bell className="h-5 w-5 text-[#840404]" />
                 <span>Rappels à traiter</span>
               </CardTitle>
             </CardHeader>
