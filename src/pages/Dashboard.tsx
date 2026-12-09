@@ -36,6 +36,8 @@ import { SuggestionForm } from "@/components/SuggestionForm";
 import { EstablishmentSheet } from "@/components/EstablishmentSheet";
 import { useUserView } from "@/contexts/UserViewContext";
 import { PageHeader } from "@/components/PageHeader";
+import { readPortfolioPages } from "@/lib/portfolio";
+import { planningLabel } from "@/lib/reporting-finance";
 
 interface Stats {
   prospects: number;
@@ -72,6 +74,76 @@ interface Suggestion {
 
 type WeekKey = "-1" | "0" | "1";
 
+interface MonthFacts {
+  objective: string;
+  planning: string;
+  actual: string;
+  actionTarget: number | null;
+  actionsReady: boolean;
+}
+
+interface ProfileMonth {
+  id: string;
+  objectifs_financiers: { objectif_ca: number }[] | null;
+  previsions_clients: { chiffre_affaires_estime_planning: number; planning_synced_at: string | null }[] | null;
+  performances_clients: { chiffre_affaires: number; statut_cloture: string }[] | null;
+}
+
+const euros = (value: number) => value.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+
+type LooseResult = { data: unknown; error: { message: string } | null };
+type LooseQuery = PromiseLike<LooseResult> & {
+  select: (columns: string) => LooseQuery;
+  eq: (column: string, value: string) => LooseQuery;
+  not: (column: string, operator: "is", value: null) => LooseQuery;
+  order: (column: string) => {
+    range: (from: number, to: number) => PromiseLike<{ data: Record<string, number | null>[] | null; error: { message: string } | null }>;
+  };
+};
+
+const looseFrom = (table: string) =>
+  (supabase as unknown as { from: (name: string) => LooseQuery }).from(table);
+
+async function loadMonthRowsDirect(period: string, scopedId: string | null) {
+  const load = (table: "objectifs_financiers" | "previsions_clients" | "performances_clients", columns: string) =>
+    readPortfolioPages<Record<string, number | null>>((from, to) => {
+      let query = looseFrom(table).select(columns).eq("period_code", period);
+      if (scopedId) query = query.eq("user_id", scopedId);
+      else if (table !== "objectifs_financiers") query = query.not("user_id", "is", null);
+      if (table === "previsions_clients") query = query.not("planning_synced_at", "is", null);
+      if (table === "performances_clients") query = query.eq("statut_cloture", "confirme");
+      return query.order("id").range(from, to);
+    });
+  const [objectives, planning, actuals] = await Promise.all([
+    load("objectifs_financiers", "objectif_ca"),
+    load("previsions_clients", "chiffre_affaires_estime_planning"),
+    load("performances_clients", "chiffre_affaires"),
+  ]);
+  return {
+    objectiveRows: objectives.length,
+    objectiveSum: objectives.reduce((total, row) => total + Number(row.objectif_ca ?? 0), 0),
+    planningRows: planning.length,
+    planningSum: planning.reduce((total, row) => total + Number(row.chiffre_affaires_estime_planning ?? 0), 0),
+    confirmedRows: actuals.length,
+    actualSum: actuals.reduce((total, row) => total + Number(row.chiffre_affaires ?? 0), 0),
+  };
+}
+
+function pageMonthRows(
+  period: string,
+  scopedId: string | null,
+  table: "previsions_clients" | "performances_clients",
+  columns: string,
+) {
+  return readPortfolioPages<Record<string, number>>((from, to) => {
+    let query = supabase.from(table).select(columns).eq("period_code", period);
+    query = scopedId ? query.eq("user_id", scopedId) : query.not("user_id", "is", null);
+    if (table === "previsions_clients") query = query.not("planning_synced_at", "is", null);
+    if (table === "performances_clients") query = query.eq("statut_cloture", "confirme");
+    return query.order("id").range(from, to);
+  });
+}
+
 const Dashboard = () => {
   const { selectedUserId, loadingUserView } = useUserView() as any;
   const isGlobalView = selectedUserId === "tous";
@@ -103,6 +175,8 @@ const Dashboard = () => {
   const [selectedEstablishmentId, setSelectedEstablishmentId] =
     useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [monthFacts, setMonthFacts] = useState<MonthFacts | null>(null);
+  const [monthActionsDone, setMonthActionsDone] = useState<number | "error" | null>(null);
 
   const applyUserFilter = (query: any) => {
     if (isGlobalView || !selectedUserId || selectedUserId === "tous") {
@@ -123,6 +197,104 @@ const Dashboard = () => {
     fetchWeeklyActivity();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode, periodOffset, selectedUserId, loadingUserView, summaryOffset]);
+
+  useEffect(() => {
+    if (!selectedUserId || loadingUserView) return;
+    let cancelled = false;
+    const period = format(new Date(), "yyyy-MM");
+    const scopedId = isGlobalView ? null : selectedUserId;
+    setMonthFacts(null);
+
+    const loadMonthFacts = async () => {
+      const profilesQuery = looseFrom("profiles")
+        .select(`
+          id,
+          objectifs_financiers!objectifs_financiers_user_id_fkey(objectif_ca),
+          previsions_clients!previsions_clients_user_id_fkey(chiffre_affaires_estime_planning, planning_synced_at),
+          performances_clients!performances_clients_user_id_fkey(chiffre_affaires, statut_cloture)
+        `)
+        .eq("objectifs_financiers.period_code", period)
+        .eq("previsions_clients.period_code", period)
+        .eq("performances_clients.period_code", period);
+      let targetsQuery = looseFrom("objectifs_actions")
+        .select("objectif")
+        .eq("period_code", period)
+        .eq("period_type", "mois");
+      const scopedProfiles = scopedId ? profilesQuery.eq("id", scopedId) : profilesQuery;
+      if (scopedId) targetsQuery = targetsQuery.eq("user_id", scopedId);
+
+      const [profileResult, targetResult] = await Promise.all([scopedProfiles, targetsQuery]);
+      if (cancelled) return;
+      if (profileResult.error) {
+        console.error("Impossible de charger la carte du mois", profileResult.error);
+        try {
+          const direct = await loadMonthRowsDirect(period, scopedId);
+          if (cancelled) return;
+          const targets = targetResult.error ? null : (targetResult.data ?? []) as { objectif: number | null }[];
+          setMonthFacts({
+            objective: direct.objectiveRows > 0 ? euros(direct.objectiveSum) : "Pas d'objectif",
+            planning: planningLabel(direct.planningRows > 0 ? direct.planningSum : null, euros),
+            actual: direct.confirmedRows > 0 ? euros(direct.actualSum) : "Non clôturé",
+            actionTarget: targets === null ? null : targets.length > 0 ? targets.reduce((total, row) => total + Number(row.objectif ?? 0), 0) : null,
+            actionsReady: !targetResult.error,
+          });
+        } catch (error) {
+          console.error("Impossible de charger la carte du mois", error);
+          if (!cancelled) setMonthFacts({ objective: "Indisponible", planning: "Indisponible", actual: "Indisponible", actionTarget: null, actionsReady: false });
+        }
+        return;
+      }
+
+      const profiles = (profileResult.data ?? []) as ProfileMonth[];
+      let objectiveRows = 0;
+      let objectiveSum = 0;
+      let planningRows = 0;
+      let planningSum = 0;
+      let confirmedRows = 0;
+      let actualSum = 0;
+      for (const profile of profiles) {
+        for (const row of profile.objectifs_financiers ?? []) {
+          objectiveRows += 1;
+          objectiveSum += Number(row.objectif_ca);
+        }
+        for (const row of profile.previsions_clients ?? []) {
+          if (!row.planning_synced_at) continue;
+          planningRows += 1;
+          planningSum += Number(row.chiffre_affaires_estime_planning);
+        }
+        for (const row of profile.performances_clients ?? []) {
+          if (row.statut_cloture !== "confirme") continue;
+          confirmedRows += 1;
+          actualSum += Number(row.chiffre_affaires);
+        }
+      }
+
+      if (profiles.some((profile) => (profile.previsions_clients?.length ?? 0) >= 1000)) {
+        const rows = await pageMonthRows(period, scopedId, "previsions_clients", "chiffre_affaires_estime_planning, planning_synced_at");
+        planningRows = rows.length;
+        planningSum = rows.reduce((total, row) => total + Number(row.chiffre_affaires_estime_planning), 0);
+      }
+      if (profiles.some((profile) => (profile.performances_clients?.length ?? 0) >= 1000)) {
+        const rows = await pageMonthRows(period, scopedId, "performances_clients", "chiffre_affaires");
+        confirmedRows = rows.length;
+        actualSum = rows.reduce((total, row) => total + Number(row.chiffre_affaires), 0);
+      }
+      if (cancelled) return;
+
+      const targets = targetResult.error ? null : (targetResult.data ?? []) as { objectif: number | null }[];
+      if (targetResult.error) console.error("Impossible de charger les objectifs d'actions", targetResult.error);
+      setMonthFacts({
+        objective: objectiveRows > 0 ? euros(objectiveSum) : "Pas d'objectif",
+        planning: planningLabel(planningRows > 0 ? planningSum : null, euros),
+        actual: confirmedRows > 0 ? euros(actualSum) : "Non clôturé",
+        actionTarget: targets === null ? null : targets.length > 0 ? targets.reduce((total, row) => total + Number(row.objectif ?? 0), 0) : null,
+        actionsReady: !targetResult.error,
+      });
+    };
+
+    void loadMonthFacts();
+    return () => { cancelled = true; };
+  }, [selectedUserId, loadingUserView, isGlobalView]);
 
   const activeSuggestionsCount = suggestions.filter(
     (s) => s.statut !== "traite"
@@ -230,6 +402,7 @@ const Dashboard = () => {
 
   const fetchWeeklyActivity = async () => {
     const today = new Date();
+    setMonthActionsDone(null);
 
     // base = semaine centrale (offset)
     const baseWeekStart = startOfWeek(addWeeks(today, summaryOffset), {
@@ -240,28 +413,45 @@ const Dashboard = () => {
       weekStartsOn: 1,
     });
 
-    const startStr = format(weekMinus1Start, "yyyy-MM-dd");
-    const endStr = format(weekPlus1End, "yyyy-MM-dd");
+    const monthStart = startOfMonth(today);
+    const monthEnd = endOfMonth(today);
+    const fetchStart = weekMinus1Start < monthStart ? weekMinus1Start : monthStart;
+    const fetchEnd = weekPlus1End > monthEnd ? weekPlus1End : monthEnd;
+    const startStr = format(fetchStart, "yyyy-MM-dd");
+    const endStr = format(fetchEnd, "yyyy-MM-dd");
+    const monthStartStr = format(monthStart, "yyyy-MM-dd");
+    const monthEndStr = format(monthEnd, "yyyy-MM-dd");
+    const weekStartStr = format(weekMinus1Start, "yyyy-MM-dd");
+    const weekEndStr = format(weekPlus1End, "yyyy-MM-dd");
 
     let query = supabase
       .from("actions")
       .select(
-        "id, type, date_action, commentaire, etablissement_id, etablissement:establishments(nom)"
+        "id, type, date_action, statut_action, commentaire, etablissement_id, etablissement:establishments(nom)"
       )
       .gte("date_action", startStr)
       .lte("date_action", endStr)
       .order("date_action", { ascending: true });
 
     query = applyUserFilter(query);
-    const { data } = await query;
+    const { data, error } = await query;
+    if (error) {
+      console.error("Impossible de compter les actions du mois", error);
+      setMonthActionsDone("error");
+      return;
+    }
 
     const buckets: Record<WeekKey, Action[]> = {
       "-1": [],
       "0": [],
       "1": [],
     };
+    let doneThisMonth = 0;
 
     (data as any[] | null)?.forEach((a) => {
+      const day = String(a.date_action).slice(0, 10);
+      if (a.statut_action === "effectue" && day >= monthStartStr && day <= monthEndStr) doneThisMonth += 1;
+      if (day < weekStartStr || day > weekEndStr) return;
       const d = parseISO(a.date_action);
       const diffDays = Math.floor(
         (d.getTime() - baseWeekStart.getTime()) / (24 * 3600 * 1000)
@@ -273,6 +463,7 @@ const Dashboard = () => {
     });
 
     setWeeklyActions(buckets);
+    setMonthActionsDone(doneThisMonth);
   };
 
   const getActionIcon = (type: string) => {
@@ -540,11 +731,18 @@ const Dashboard = () => {
   }
 
   const monthLabel = format(new Date(), "MMMM yyyy", { locale: fr });
+  const actionsValue = monthFacts === null || monthActionsDone === null
+    ? "…"
+    : monthActionsDone === "error" || !monthFacts.actionsReady
+      ? "Indisponible"
+      : monthFacts.actionTarget === null
+        ? "Pas d'objectif"
+        : `${monthActionsDone} / ${monthFacts.actionTarget}`;
   const monthIndicators: { label: string; value: string; pill?: string; pillClass?: string }[] = [
-    { label: "Objectif CA", value: "—" },
-    { label: "CA planning", value: "—", pill: "Planning", pillClass: "border-[#b45309]/30 text-[#b45309]" },
-    { label: "Réel ERP", value: "Non clôturé" },
-    { label: "Actions réalisées / objectif", value: "—" },
+    { label: "Objectif CA", value: monthFacts?.objective ?? "…" },
+    { label: "CA planning", value: monthFacts?.planning ?? "…", pill: "Planning", pillClass: "border-[#b45309]/30 text-[#b45309]" },
+    { label: "Réel ERP", value: monthFacts?.actual ?? "…" },
+    { label: "Actions réalisées / objectif", value: actionsValue },
   ];
 
   return (
@@ -571,7 +769,12 @@ const Dashboard = () => {
                     </span>
                   ) : null}
                 </dt>
-                <dd className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{item.value}</dd>
+                <dd className={`mt-1 text-xl font-semibold tabular-nums ${
+                  item.value.includes("€") && item.label === "Objectif CA" ? "text-[#1F2937]"
+                  : item.value.includes("€") && item.label === "CA planning" ? "text-[#b45309]"
+                  : item.value.includes("€") && item.label === "Réel ERP" ? "text-[#047857]"
+                  : "text-slate-900"
+                }`}>{item.value}</dd>
               </div>
             ))}
           </dl>

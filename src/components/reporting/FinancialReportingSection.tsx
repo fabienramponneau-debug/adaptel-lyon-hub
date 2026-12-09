@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,8 +27,19 @@ export const MONTHS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "J
 const currency = (value: number) => value.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 const emptyRows = (): MonthSummary[] => MONTHS.map((_, index) => ({ objectiveRows: 0, forecastRows: 0, planningRows: 0, hoursRows: 0, comparisonRows: 0, commissionRows: 0, previousRows: 0, month: index + 1, objectiveCa: 0, objectiveMargin: 0, forecastCa: 0, forecastMargin: 0, planningEstimateCa: 0, planningEstimateMargin: 0, actualCa: 0, actualMargin: 0, marginBeforeCet: 0, marginAfterCet: 0, afterCetRows: 0, hoursBilled: 0, previousYearCa: 0, prime: 0, clients: new Set<string>(), marginReferences: new Set<string>(), confirmed: false, actualRows: 0, confirmedRows: 0 }));
 
+interface CommissionDetail {
+  period_code: string;
+  etablissement_id: string;
+  nom: string;
+  chiffre_affaires: number;
+  marge: number;
+  prime_taux: number | null;
+  prime_montant: number;
+  prime_beneficiaire_id: string | null;
+}
+
 export function FinancialReportingSection({ year, month, tab, revision }: { year: number; month: string; tab: FinancialTab; revision: number }) {
-  const { currentRole, currentUserId, selectedUserId, selectedUserLabel } = useUserView();
+  const { currentRole, currentUserId, selectedUserId, selectedUserLabel, users } = useUserView();
   const [rows, setRows] = useState<MonthSummary[]>(emptyRows);
   const [agencyMonths, setAgencyMonths] = useState<AgencyMonth[]>([]);
   const [erpMonths, setErpMonths] = useState<ErpMonth[]>([]);
@@ -37,7 +48,11 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
   const [estimateInputs, setEstimateInputs] = useState<CommissionEstimateInput[]>([]);
   const [chartMode, setChartMode] = useState<"month" | "total">("month");
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
+  const [commissionDetails, setCommissionDetails] = useState<CommissionDetail[] | null>(null);
+  const [commissionDetailsError, setCommissionDetailsError] = useState(false);
+  const [openCommissionPeriod, setOpenCommissionPeriod] = useState<string | null>(null);
   const sequence = useRef(0);
+  const commissionDetailsKey = useRef("");
   const isAdmin = currentRole === "admin";
   const activeUserId = isAdmin ? portfolioCommercialId(selectedUserId) : currentUserId;
   const showErp = isAdmin && selectedUserId === "tous";
@@ -143,6 +158,29 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
   }, [activeUserId, showErp, validYear, year]);
 
   useEffect(() => { void load(); }, [load, revision]);
+
+  useEffect(() => {
+    if (tab !== "commissions" || !validYear || (!activeUserId && !showErp)) return;
+    const key = `${year}:${activeUserId ?? "all"}`;
+    if (commissionDetailsKey.current === key) return;
+    let cancelled = false;
+    setCommissionDetails(null);
+    setCommissionDetailsError(false);
+    setOpenCommissionPeriod(null);
+    void (async () => {
+      try {
+        const rows = await readPortfolioPages<CommissionDetail>((from, to) =>
+          supabase.rpc("crm_commission_details_v1", { p_year: year, p_user_id: activeUserId }).range(from, to));
+        if (cancelled) return;
+        commissionDetailsKey.current = key;
+        setCommissionDetails(rows);
+      } catch (error) {
+        console.error("Impossible de charger le détail des primes", error);
+        if (!cancelled) setCommissionDetailsError(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [tab, year, activeUserId, showErp, validYear]);
 
   const visible = month ? rows.filter((row) => row.month === Number(month)) : rows;
   const erp = month ? erpMonths.filter((item) => item.periodCode === `${year}-${month}`) : erpMonths;
@@ -311,10 +349,18 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
             <span>Nombre de clients concernés <strong className="tabular-nums">{validatedMonths.length ? String(concernedClients.size) : "—"}</strong></span>
           </p>
         </CardContent></Card>
-        {!month && sum("commissionRows") > 0 && <FinanceTable title="Primes validées par mois" headings={["Mois", "Montant"]}
+        {sum("commissionRows") > 0 && <CommissionMonthTable
+          rows={visible.filter((row) => row.commissionRows)}
+          year={year}
           emphasize={currentMonthLabel}
-          rows={visible.filter((row) => row.commissionRows).map((row) => [MONTHS[row.month - 1], currency(row.prime)])}
-          total={[currency(validatedMonths.reduce((total, row) => total + row.prime, 0))]} />}
+          total={currency(visible.filter((row) => row.commissionRows).reduce((total, row) => total + row.prime, 0))}
+          details={commissionDetails}
+          detailsError={commissionDetailsError}
+          openPeriod={openCommissionPeriod}
+          onToggle={(period) => setOpenCommissionPeriod((current) => current === period ? null : period)}
+          showCommercial={showErp}
+          commercialName={(id) => users.find((user) => user.id === id)?.label ?? "Sans commercial"}
+        />}
       </>}
     </section>
   );
@@ -325,6 +371,95 @@ const axisCurrency = (value: number) => `${Math.round(value / 1000)} k€`;
 const percent = (value: number) => value.toLocaleString("fr-FR", { style: "percent", maximumFractionDigits: 1 });
 const money = (value: number, available: number | boolean) => available ? currency(value) : "—";
 const hours = (value: number) => `${value.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} h`;
+
+function CommissionMonthTable({ rows, year, emphasize, total, details, detailsError, openPeriod, onToggle, showCommercial, commercialName }: {
+  rows: MonthSummary[];
+  year: number;
+  emphasize: string;
+  total: string;
+  details: CommissionDetail[] | null;
+  detailsError: boolean;
+  openPeriod: string | null;
+  onToggle: (period: string) => void;
+  showCommercial: boolean;
+  commercialName: (id: string | null) => string;
+}) {
+  const detailHeadings = ["Client", ...(showCommercial ? ["Commercial"] : []), "CA", "Marge avant CET", "Taux", "Prime"];
+  return <Card className="overflow-hidden border border-slate-200 shadow-none">
+    <div className="border-b border-slate-200 px-4 py-3">
+      <h2 className="text-sm font-semibold text-slate-900">Primes validées par mois</h2>
+    </div>
+    <CardContent className="p-0">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-max text-sm">
+          <thead className="bg-slate-50 text-slate-500">
+            <tr>
+              <th scope="col" className="px-3 py-2 text-left text-xs font-medium">Mois</th>
+              <th scope="col" className="px-3 py-2 text-right text-xs font-medium">Montant</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((row) => {
+              const period = `${year}-${String(row.month).padStart(2, "0")}`;
+              const label = MONTHS[row.month - 1];
+              const open = openPeriod === period;
+              const lines = (details ?? []).filter((line) => line.period_code === period);
+              const primeTotal = lines.reduce((sum, line) => sum + Number(line.prime_montant), 0);
+              const revenueTotal = lines.reduce((sum, line) => sum + Number(line.chiffre_affaires), 0);
+              const marginTotal = lines.reduce((sum, line) => sum + Number(line.marge), 0);
+              return <Fragment key={period}>
+                <tr className={label === emphasize ? "bg-[#F8FAFC] font-medium shadow-[inset_2px_0_0_#1F2937]" : undefined}>
+                  <th scope="row" className="px-3 py-2 text-left font-medium text-slate-900">
+                    <button type="button" className="text-left hover:text-[#840404]" aria-expanded={open} onClick={() => onToggle(period)}>
+                      {label}
+                    </button>
+                  </th>
+                  <td className="px-3 py-2 text-right tabular-nums text-slate-800">{currency(row.prime)}</td>
+                </tr>
+                {open && <tr>
+                  <td colSpan={2} className="bg-slate-50 px-3 py-3">
+                    {detailsError && <p role="alert" className="text-sm text-slate-700">Le détail des primes n’a pas pu être chargé.</p>}
+                    {!detailsError && details === null && <p role="status" className="text-sm text-slate-600">Chargement du détail…</p>}
+                    {!detailsError && details !== null && lines.length === 0 && <p className="text-sm text-slate-600">Aucune ligne de prime pour ce mois.</p>}
+                    {!detailsError && details !== null && lines.length > 0 && <table className="w-full min-w-max text-sm">
+                      <thead>
+                        <tr>{detailHeadings.map((heading, index) => <th key={heading} scope="col" className={index < (showCommercial ? 2 : 1) ? "px-2 py-1.5 text-left text-xs font-medium text-slate-500" : "px-2 py-1.5 text-right text-xs font-medium text-slate-500"}>{heading}</th>)}</tr>
+                      </thead>
+                      <tbody>
+                        {lines.map((line, index) => <tr key={`${line.etablissement_id}-${line.prime_beneficiaire_id ?? "none"}-${index}`} className="border-t border-slate-200">
+                          <td className="px-2 py-1.5 text-left text-slate-900">{line.nom || "Établissement"}</td>
+                          {showCommercial && <td className="px-2 py-1.5 text-left text-slate-700">{commercialName(line.prime_beneficiaire_id)}</td>}
+                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-800">{currency(Number(line.chiffre_affaires))}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-800">{currency(Number(line.marge))}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-800">{line.prime_taux === null ? "—" : percent(Number(line.prime_taux))}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-900">{currency(Number(line.prime_montant))}</td>
+                        </tr>)}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t border-slate-300 font-semibold">
+                          <td className="px-2 py-1.5 text-left text-slate-900">Total</td>
+                          {showCommercial && <td />}
+                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-900">{currency(revenueTotal)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-900">{currency(marginTotal)}</td>
+                          <td />
+                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-900">{currency(primeTotal)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>}
+                  </td>
+                </tr>}
+              </Fragment>;
+            })}
+            <tr className="border-t border-slate-200 bg-slate-50 font-semibold">
+              <th scope="row" className="px-3 py-2 text-left text-slate-900">Total</th>
+              <td className="px-3 py-2 text-right tabular-nums text-slate-900">{total}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </CardContent>
+  </Card>;
+}
 
 function FinanceMetrics({ items }: { items: [string, string][] }) {
   return <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-2.5">

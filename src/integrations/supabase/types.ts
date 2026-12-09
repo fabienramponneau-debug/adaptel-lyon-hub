@@ -785,6 +785,19 @@ export type Database = {
         Args: { p_user_id?: string | null; p_year: number }
         Returns: { commission: number; period_code: string }[]
       }
+      crm_commission_details_v1: {
+        Args: { p_user_id?: string | null; p_year: number }
+        Returns: {
+          chiffre_affaires: number
+          etablissement_id: string
+          marge: number
+          nom: string
+          period_code: string
+          prime_beneficiaire_id: string | null
+          prime_montant: number
+          prime_taux: number | null
+        }[]
+      }
     }
     Enums: {
       action_status: "effectue" | "a_venir" | "a_relancer"
