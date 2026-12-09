@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { MarkerClusterGroup } from "leaflet.markercluster";
 import { Map as MapIcon, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
@@ -25,9 +26,10 @@ interface Establishment {
 
 type StatusFilter = "all" | EstablishmentStatus;
 
+const defaultCenter: [number, number] = [45.7578, 4.832];
+const defaultZoom = 12;
+
 const MapPage = () => {
-  const defaultCenter: [number, number] = [45.7578, 4.832];
-  const defaultZoom = 12;
 
   const [establishments, setEstablishments] = useState<Establishment[]>([]);
   const [loading, setLoading] = useState(false);
@@ -39,7 +41,7 @@ const MapPage = () => {
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const markersLayerRef = useRef<MarkerClusterGroup | null>(null);
 
   const escapeHtml = (str: string): string =>
     str
@@ -154,57 +156,13 @@ const MapPage = () => {
     }
   };
 
-  // Étiquette moderne avec trait
-  const createLabelIcon = (e: Establishment): L.DivIcon => {
-    const color = getStatusColor(e.statut);
-    const label =
-      e.nom.length > 22 ? `${e.nom.slice(0, 21)}…` : e.nom;
-
-    const html = `
-      <div style="display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
-        <div
-          style="
-            padding: 4px 10px;
-            border-radius: 6px;
-            background: ${color};
-            color: white;
-            font-size: 11px;
-            font-weight: 600;
-            white-space: nowrap;
-            max-width: 220px;
-            text-overflow: ellipsis;
-            overflow: hidden;
-            box-shadow: 0 4px 8px rgba(0,0,0,0.35);
-            border: 1px solid rgba(255,255,255,0.8);
-          "
-        >
-          ${escapeHtml(label)}
-        </div>
-        <div
-          style="
-            width: 2px;
-            height: 12px;
-            background: ${color};
-            margin-top: 2px;
-          "
-        ></div>
-        <div
-          style="
-            width: 0;
-            height: 0;
-            border-left: 6px solid transparent;
-            border-right: 6px solid transparent;
-            border-top: 10px solid ${color};
-          "
-        ></div>
-      </div>
-    `;
-
+  const createDotIcon = (statut: EstablishmentStatus): L.DivIcon => {
+    const color = getStatusColor(statut);
     return L.divIcon({
-      html,
       className: "",
-      iconSize: [34, 46],
-      iconAnchor: [17, 46],
+      iconSize: [12, 12],
+      iconAnchor: [6, 6],
+      html: `<span style="box-sizing:border-box;display:block;width:12px;height:12px;border-radius:999px;background:${color};border:2px solid #fff;box-shadow:0 0 0 1px rgba(15,23,42,.28)"></span>`,
     });
   };
 
@@ -218,7 +176,19 @@ const MapPage = () => {
       map.removeLayer(markersLayerRef.current);
     }
 
-    const layer = L.layerGroup().addTo(map);
+    const layer = new MarkerClusterGroup({
+      showCoverageOnHover: false,
+      zoomToBoundsOnClick: true,
+      spiderfyOnMaxZoom: true,
+      clusterLabel: (cluster) => `${cluster.getChildCount()} établissements`,
+      iconCreateFunction: (cluster) => L.divIcon({
+        className: "",
+        iconSize: [34, 34],
+        iconAnchor: [17, 17],
+        html: `<span style="box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:999px;background:#1e293b;color:#fff;font:700 12px/1 system-ui,sans-serif;border:2px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.35)">${cluster.getChildCount()}</span>`,
+      }),
+    });
+    layer.addTo(map);
     markersLayerRef.current = layer;
 
     if (filteredEstablishments.length === 0) {
@@ -227,15 +197,16 @@ const MapPage = () => {
     }
 
     const bounds: L.LatLngExpression[] = [];
+    const markers: L.Marker[] = [];
 
     filteredEstablishments.forEach((e) => {
       if (e.latitude == null || e.longitude == null) return;
 
-      const icon = createLabelIcon(e);
       const marker = L.marker([e.latitude, e.longitude], {
-        icon,
+        icon: createDotIcon(e.statut),
         riseOnHover: true,
       });
+      marker.bindTooltip(escapeHtml(e.nom), { direction: "top", offset: [0, -8] });
 
       const color = getStatusColor(e.statut);
       const statusLabel = getStatusLabel(e.statut);
@@ -306,9 +277,11 @@ const MapPage = () => {
         }
       });
 
-      marker.addTo(layer);
+      markers.push(marker);
       bounds.push([e.latitude, e.longitude]);
     });
+
+    layer.addLayers(markers);
 
     if (bounds.length > 0) {
       const latLngBounds = L.latLngBounds(bounds);
