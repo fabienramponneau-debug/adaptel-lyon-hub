@@ -25,6 +25,9 @@ interface Establishment {
 }
 
 type StatusFilter = "all" | EstablishmentStatus;
+type CrmMarker = L.Marker & { crmName: string; crmStatus: EstablishmentStatus };
+
+const LABEL_ZOOM = 15;
 
 const defaultCenter: [number, number] = [45.7578, 4.832];
 const defaultZoom = 12;
@@ -160,9 +163,9 @@ const MapPage = () => {
     const color = getStatusColor(statut);
     return L.divIcon({
       className: "",
-      iconSize: [12, 12],
-      iconAnchor: [6, 6],
-      html: `<span style="box-sizing:border-box;display:block;width:12px;height:12px;border-radius:999px;background:${color};border:2px solid #fff;box-shadow:0 0 0 1px rgba(15,23,42,.28)"></span>`,
+      iconSize: [14, 14],
+      iconAnchor: [7, 7],
+      html: `<span style="box-sizing:border-box;display:block;width:14px;height:14px;border-radius:999px;background:${color};border:2px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.35)"></span>`,
     });
   };
 
@@ -180,12 +183,14 @@ const MapPage = () => {
       showCoverageOnHover: false,
       zoomToBoundsOnClick: true,
       spiderfyOnMaxZoom: true,
+      disableClusteringAtZoom: 13,
+      maxClusterRadius: 40,
       clusterLabel: (cluster) => `${cluster.getChildCount()} établissements`,
       iconCreateFunction: (cluster) => L.divIcon({
         className: "",
         iconSize: [34, 34],
         iconAnchor: [17, 17],
-        html: `<span style="box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:999px;background:#1e293b;color:#fff;font:700 12px/1 system-ui,sans-serif;border:2px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.35)">${cluster.getChildCount()}</span>`,
+        html: `<span style="box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:999px;background:#840404;color:#fff;font:700 12px/1 system-ui,sans-serif;border:2px solid #fff;box-shadow:0 1px 3px rgba(132,4,4,.35)">${cluster.getChildCount()}</span>`,
       }),
     });
     layer.addTo(map);
@@ -197,7 +202,7 @@ const MapPage = () => {
     }
 
     const bounds: L.LatLngExpression[] = [];
-    const markers: L.Marker[] = [];
+    const markers: CrmMarker[] = [];
 
     filteredEstablishments.forEach((e) => {
       if (e.latitude == null || e.longitude == null) return;
@@ -205,8 +210,9 @@ const MapPage = () => {
       const marker = L.marker([e.latitude, e.longitude], {
         icon: createDotIcon(e.statut),
         riseOnHover: true,
-      });
-      marker.bindTooltip(escapeHtml(e.nom), { direction: "top", offset: [0, -8] });
+      }) as CrmMarker;
+      marker.crmName = e.nom;
+      marker.crmStatus = e.statut;
 
       const color = getStatusColor(e.statut);
       const statusLabel = getStatusLabel(e.statut);
@@ -283,12 +289,56 @@ const MapPage = () => {
 
     layer.addLayers(markers);
 
+    const updateLabels = () => {
+      const zoom = map.getZoom();
+      const showNames = zoom >= LABEL_ZOOM;
+      const view = map.getBounds().pad(0.15);
+      const placed: { x: number; y: number; w: number; h: number }[] = [];
+      markers.forEach((marker) => {
+        const fullName = marker.crmName;
+        const shortName = fullName.length > 22 ? `${fullName.slice(0, 21)}…` : fullName;
+        let permanent = false;
+        if (showNames && view.contains(marker.getLatLng())) {
+          const point = map.latLngToContainerPoint(marker.getLatLng());
+          const width = Math.min(148, 14 + shortName.length * 6.2);
+          const rect = { x: point.x - width / 2, y: point.y - 24, w: width, h: 16 };
+          const overlaps = placed.some((other) =>
+            rect.x < other.x + other.w && rect.x + rect.w > other.x &&
+            rect.y < other.y + other.h && rect.y + rect.h > other.y);
+          if (!overlaps) {
+            placed.push(rect);
+            permanent = true;
+          }
+        }
+        const label = permanent ? shortName : fullName;
+        const current = marker.getTooltip();
+        const same = current?.options.permanent === permanent && current.getContent() === escapeHtml(label);
+        if (same) return;
+        marker.unbindTooltip();
+        marker.bindTooltip(escapeHtml(label), {
+          permanent,
+          direction: "top",
+          offset: [0, -10],
+          opacity: 1,
+          className: `crm-map-label crm-map-label-${marker.crmStatus}`,
+        });
+      });
+    };
+    updateLabels();
+    map.on("zoomend", updateLabels);
+    map.on("moveend", updateLabels);
+
     if (bounds.length > 0) {
       const latLngBounds = L.latLngBounds(bounds);
       map.fitBounds(latLngBounds, { padding: [50, 50] });
     } else {
       map.setView(defaultCenter, defaultZoom);
     }
+
+    return () => {
+      map.off("zoomend", updateLabels);
+      map.off("moveend", updateLabels);
+    };
   }, [filteredEstablishments, defaultCenter, defaultZoom]);
 
   const handleCloseModal = () => {
@@ -373,6 +423,11 @@ const MapPage = () => {
       {/* Carte */}
       <div className="flex-1 min-h-0 relative rounded-lg overflow-hidden border border-slate-200 shadow-sm">
         <div ref={mapContainerRef} className="w-full h-full" />
+        <div className="pointer-events-none absolute bottom-3 left-3 z-[500] flex items-center gap-3 rounded-md border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 shadow-sm">
+          <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border-2 border-white shadow-sm" style={{ background: "#16a34a" }} />Client</span>
+          <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border-2 border-white shadow-sm" style={{ background: "#f97316" }} />Prospect</span>
+          <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border-2 border-white shadow-sm" style={{ background: "#6b7280" }} />Ancien client</span>
+        </div>
       </div>
 
       {/* Modale de prospection / fiche "light" */}
