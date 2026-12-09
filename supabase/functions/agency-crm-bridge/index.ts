@@ -233,7 +233,7 @@ Deno.serve(async (request) => {
     }
 
     if (operation === "list_unlinked_clients") {
-      const { data, error } = await admin.from("establishments").select("id, nom, siret, erp_client_code, commercial_id, client_triggered_by").eq("statut", "client").is("agency_client_id", null).order("nom");
+      const { data, error } = await admin.from("establishments").select("id, nom, siret, erp_client_code, commercial_id, client_triggered_by").eq("statut", "client").eq("actif", true).is("agency_client_id", null).order("nom");
       if (error) throw error;
       return await respond({ clients: data ?? [] });
     }
