@@ -42,6 +42,7 @@ import { Badge } from "@/components/ui/badge";
 import { useUserView } from "@/contexts/UserViewContext";
 import { readPortfolioPages } from "@/lib/portfolio";
 import { planningLabel } from "@/lib/reporting-finance";
+import { loadCommercialMonthFacts } from "@/lib/current-month-facts";
 
 interface Stats {
   prospects: number;
@@ -210,6 +211,24 @@ const Dashboard = () => {
     setMonthFacts(null);
 
     const loadMonthFacts = async () => {
+      if (scopedId) {
+        try {
+          const facts = await loadCommercialMonthFacts(scopedId);
+          if (cancelled) return;
+          setMonthFacts({
+            objective: facts.objective,
+            planning: facts.planning,
+            actual: facts.actual,
+            actionTarget: facts.actionTarget,
+            actionsReady: facts.actionsReady,
+          });
+          setMonthActionsDone(facts.actionsDone);
+        } catch (error) {
+          console.error("Impossible de charger la carte du mois", error);
+          if (!cancelled) setMonthFacts({ objective: "Indisponible", planning: "Indisponible", actual: "Indisponible", actionTarget: null, actionsReady: false });
+        }
+        return;
+      }
       const profilesQuery = looseFrom("profiles")
         .select(`
           id,

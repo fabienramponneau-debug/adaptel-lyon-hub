@@ -8,7 +8,7 @@ import {
 } from "react";
 import { supabase } from "@/integrations/supabase/client";
 
-type RoleType = "admin" | "commercial";
+type RoleType = "admin" | "commercial" | "contributeur";
 
 interface UserOption {
   id: string;
@@ -109,8 +109,9 @@ export const UserViewProvider = ({ children }: { children: ReactNode }) => {
         // Admin : voit tous les utilisateurs actifs
         const { data: allProfiles, error: allError } = await supabase
           .from("profiles")
-          .select("id, prenom, nom, actif")
+          .select("id, prenom, nom, actif, role")
           .eq("actif", true)
+          .neq("role", "contributeur")
           .order("prenom", { ascending: true });
 
         if (allError) {

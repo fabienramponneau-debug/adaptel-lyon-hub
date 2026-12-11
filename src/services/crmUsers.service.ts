@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
-export type CrmUserRole = "admin" | "commercial";
+export type CrmUserRole = "admin" | "commercial" | "contributeur";
 
 export interface CrmUser {
   id: string;

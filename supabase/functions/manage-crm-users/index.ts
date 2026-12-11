@@ -38,10 +38,11 @@ Deno.serve(async (request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
+    const accessToken = authorization.replace(/^Bearer\s+/i, "");
     const {
       data: { user: caller },
       error: callerError,
-    } = await callerClient.auth.getUser();
+    } = await callerClient.auth.getUser(accessToken);
     if (callerError || !caller) return json({ error: "Session invalide." }, 401);
 
     const { data: callerProfile, error: callerProfileError } = await adminClient
@@ -92,7 +93,7 @@ Deno.serve(async (request) => {
       const password = clean(body?.password);
       const prenom = clean(body?.prenom);
       const nom = clean(body?.nom);
-      const role = body?.role === "admin" ? "admin" : "commercial";
+      const role = body?.role === "admin" ? "admin" : body?.role === "contributeur" ? "contributeur" : "commercial";
       const actif = body?.actif !== false;
 
       if (!email || !prenom || !nom) return json({ error: "Email, prénom et nom obligatoires." }, 400);
@@ -127,7 +128,7 @@ Deno.serve(async (request) => {
       const id = clean(body?.id);
       const prenom = clean(body?.prenom);
       const nom = clean(body?.nom);
-      const role = body?.role === "admin" ? "admin" : "commercial";
+      const role = body?.role === "admin" ? "admin" : body?.role === "contributeur" ? "contributeur" : "commercial";
       const actif = body?.actif !== false;
       if (!id || !prenom || !nom) return json({ error: "Utilisateur, prénom et nom obligatoires." }, 400);
       if (id === caller.id && (!actif || role !== "admin")) {

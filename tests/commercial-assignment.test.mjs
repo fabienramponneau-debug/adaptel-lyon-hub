@@ -24,6 +24,14 @@ test("le CA planning suit la vraie attribution, y compris Agence", () => {
   assert.ok(!block.includes("client_triggered_by"));
 });
 
+test("un ancien client se relie par le matricule officiel de l'agence", () => {
+  const source = read("supabase/functions/sync-agency-actuals/index.ts");
+  const block = source.slice(source.indexOf('operation === "link_former_client_by_erp_code"'), source.indexOf("const today = new Date()"));
+  assert.ok(block.includes('callAgency("resolve_agency_client_by_erp_code"'));
+  assert.ok(block.includes('statut: "ancien_client"'));
+  assert.ok(!block.includes("search_agency_clients"));
+});
+
 test("le CA réel conserve l'attribution des périodes existantes", () => {
   const source = read("supabase/functions/sync-agency-actuals/index.ts");
   assert.ok(source.includes('select("id, agency_client_id, commercial_id, is_agency")'));

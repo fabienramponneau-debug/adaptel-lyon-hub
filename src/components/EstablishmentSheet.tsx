@@ -171,8 +171,9 @@ export const EstablishmentSheet = ({
   async function fetchActiveProfiles() {
     const { data: profiles, error } = await supabase
       .from("profiles")
-      .select("id, prenom, nom, actif")
+      .select("id, prenom, nom, actif, role")
       .eq("actif", true)
+      .neq("role", "contributeur")
       .order("prenom", { ascending: true });
 
     if (error) {

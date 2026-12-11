@@ -1,5 +1,7 @@
-import { lazy, Suspense, useState } from "react";
-import { BarChart3 } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { BarChart3, Bell, Calendar, Target, TrendingUp } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { loadCommercialMonthFacts, type CommercialMonthFacts } from "@/lib/current-month-facts";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -29,6 +31,8 @@ export default function Reporting() {
   const detailUser = isAdmin ? selectedUserId !== "tous" : currentUserId;
   const periodCode = month && Number.isInteger(year) && year >= 2020 && year <= 2100 ? `${year}-${month}` : "";
 
+  const commercialId = isAdmin ? (selectedUserId !== "tous" ? selectedUserId : null) : currentUserId;
+
   if (loadingUserView || !selectedUserId) return <p role="status" className="text-sm text-slate-600">Chargement du pilotage…</p>;
 
   return (
@@ -40,6 +44,8 @@ export default function Reporting() {
           <p className="text-sm text-slate-600">{isAdmin ? "Consultation des résultats et des objectifs" : "Vos résultats et vos objectifs"}</p>
         </div>
       </header>
+
+      {commercialId && <CurrentMonthBlock userId={commercialId} />}
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as FinancialTab)}>
         <TabsList aria-label="Rubriques du pilotage" className="h-auto w-full flex-wrap justify-start gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 sm:w-auto">
@@ -87,5 +93,52 @@ export default function Reporting() {
         </TabsContent>
       </Tabs>
     </main>
+  );
+}
+
+function CurrentMonthBlock({ userId }: { userId: string }) {
+  const [facts, setFacts] = useState<CommercialMonthFacts | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setFacts(null);
+    setFailed(false);
+    void loadCommercialMonthFacts(userId).then((next) => {
+      if (!cancelled) setFacts(next);
+    }).catch((error) => {
+      console.error("Impossible de charger le mois en cours", error);
+      if (!cancelled) setFailed(true);
+    });
+    return () => { cancelled = true; };
+  }, [userId]);
+  const monthLabel = new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+  const actions = !facts ? "…" : facts.actionsDone === "error" || !facts.actionsReady
+    ? "Indisponible"
+    : facts.actionTarget === null ? "Pas d'objectif" : `${facts.actionsDone} / ${facts.actionTarget}`;
+  const cards = [
+    { label: "Objectif CA", value: facts?.objective ?? "…", icon: Target },
+    { label: "CA planning", value: facts?.planning ?? "…", icon: Calendar },
+    { label: "Réel", value: facts ? (facts.closed ? facts.actual : "") : "…", note: facts && !facts.closed ? "après clôture" : "", icon: TrendingUp },
+    { label: "Actions réalisées / objectif", value: failed ? "Indisponible" : actions, icon: Bell },
+  ];
+  return (
+    <section className="space-y-3" aria-label="Mois en cours">
+      <h2 className="text-sm font-semibold capitalize text-slate-700">Mois en cours · {monthLabel}</h2>
+      {failed && <p role="alert" className="text-sm text-slate-600">Impossible de charger le mois en cours.</p>}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {cards.map((item) => (
+          <Card key={item.label}>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">{item.label}</CardTitle>
+              <item.icon className="h-4 w-4 text-slate-500" aria-hidden />
+            </CardHeader>
+            <CardContent>
+              <div className="min-h-8 text-2xl font-bold tabular-nums text-slate-900">{item.value}</div>
+              {item.note && <p className="mt-1 text-sm text-slate-500">{item.note}</p>}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </section>
   );
 }

@@ -195,7 +195,7 @@ export function CrmUsersManager() {
                           {user.prenom} {user.nom}
                         </span>
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                          {user.role === "admin" ? "Administrateur" : "Commercial"}
+                          {user.role === "admin" ? "Administrateur" : user.role === "contributeur" ? "Contributeur" : "Commercial"}
                         </span>
                         <span
                           className={`rounded-md px-2 py-0.5 text-xs font-medium ${
@@ -308,6 +308,7 @@ export function CrmUsersManager() {
                   }
                 >
                   <option value="commercial">Commercial</option>
+                  <option value="contributeur">Contributeur</option>
                   <option value="admin">Administrateur</option>
                 </select>
               </div>

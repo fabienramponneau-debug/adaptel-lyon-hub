@@ -804,7 +804,7 @@ export type Database = {
       action_type: "phoning" | "mailing" | "visite" | "rdv"
       establishment_status: "prospect" | "client" | "ancien_client"
       parametrage_category: "groupe" | "secteur" | "activite" | "concurrent"
-      user_role: "admin" | "commercial"
+      user_role: "admin" | "commercial" | "contributeur"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -936,7 +936,7 @@ export const Constants = {
       action_type: ["phoning", "mailing", "visite", "rdv"],
       establishment_status: ["prospect", "client", "ancien_client"],
       parametrage_category: ["groupe", "secteur", "activite", "concurrent"],
-      user_role: ["admin", "commercial"],
+      user_role: ["admin", "commercial", "contributeur"],
     },
   },
 } as const

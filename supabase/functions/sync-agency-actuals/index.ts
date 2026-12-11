@@ -73,7 +73,8 @@ Deno.serve(async (request) => {
         global: { headers: { Authorization: authorization } },
         auth: { persistSession: false, autoRefreshToken: false },
       });
-      const { data: { user }, error: callerError } = await callerClient.auth.getUser();
+      const accessToken = authorization.replace(/^Bearer\s+/i, "");
+      const { data: { user }, error: callerError } = await callerClient.auth.getUser(accessToken);
       if (callerError || !user) return json({ error: "Session invalide." }, 401);
       caller = user;
       const { data: callerProfile, error: profileError } = await admin
@@ -188,6 +189,58 @@ Deno.serve(async (request) => {
         return json({ error: "Un matricule ERP ou SIRET est déjà utilisé par une autre fiche CRM." }, 409);
       }
       if (linkError || !linked) return json({ error: "La fiche ou son attribution a changé. Rechargez-la puis réessayez." }, 409);
+      return json({ client: linked });
+    }
+
+    if (operation === "link_former_client_by_erp_code") {
+      if (profile.role !== "admin") return json({ error: "Rapprochement réservé à un administrateur." }, 403);
+      const erpClientCode = clean(body?.erpClientCode);
+      const establishmentId = clean(body?.establishmentId);
+      const requestedName = clean(body?.nom);
+      if (!/^[A-Za-z0-9._-]{1,40}$/.test(erpClientCode)) return json({ error: "Matricule ERP invalide." }, 400);
+      if (establishmentId && !validUuid(establishmentId)) return json({ error: "Fiche CRM invalide." }, 400);
+      const agencyResponse = await callAgency("resolve_agency_client_by_erp_code", { erpClientCode });
+      if (!agencyResponse.ok) return json({ error: agencyResponse.body?.error ?? "Résolution agence impossible." }, agencyResponse.status);
+      const resolved = agencyResponse.body?.client ?? agencyResponse.body;
+      const agencyClientId = clean(resolved?.agencyClientId);
+      const officialCode = clean(resolved?.erpClientCode);
+      const officialName = clean(resolved?.nom) || requestedName;
+      const siret = clean(resolved?.siret);
+      if (!validUuid(agencyClientId) || officialCode !== erpClientCode || !officialName) {
+        return json({ error: "L'agence n'a pas confirmé ce matricule." }, 409);
+      }
+      const { data: conflicts, error: conflictError } = await admin.from("establishments")
+        .select("id, nom, agency_client_id, erp_client_code")
+        .or(`agency_client_id.eq.${agencyClientId},erp_client_code.eq.${erpClientCode}`);
+      if (conflictError) throw conflictError;
+      const foreignConflict = (conflicts ?? []).find((item) => item.id !== establishmentId);
+      if (foreignConflict) {
+        return json({ error: "Ce matricule ou ce client agence est déjà relié à une autre fiche.", conflictingEstablishment: { id: foreignConflict.id, nom: foreignConflict.nom } }, 409);
+      }
+      if (establishmentId) {
+        const { data: linked, error: linkError } = await admin.from("establishments").update({
+          agency_client_id: agencyClientId,
+          erp_client_code: erpClientCode,
+          ...(siret ? { siret } : {}),
+        }).eq("id", establishmentId).is("agency_client_id", null).select("id, nom, statut, agency_client_id, erp_client_code").maybeSingle();
+        if (linkError) throw linkError;
+        if (!linked) return json({ error: "La fiche CRM est introuvable ou déjà reliée." }, 409);
+        return json({ client: linked });
+      }
+      const { data: created, error: createError } = await admin.from("establishments").insert({
+        nom: officialName,
+        statut: "ancien_client",
+        actif: true,
+        is_agency: false,
+        commercial_id: null,
+      }).select("id").single();
+      if (createError) throw createError;
+      const { data: linked, error: linkError } = await admin.from("establishments").update({
+        agency_client_id: agencyClientId,
+        erp_client_code: erpClientCode,
+        ...(siret ? { siret } : {}),
+      }).eq("id", created.id).is("agency_client_id", null).select("id, nom, statut, agency_client_id, erp_client_code").single();
+      if (linkError) throw linkError;
       return json({ client: linked });
     }
 
