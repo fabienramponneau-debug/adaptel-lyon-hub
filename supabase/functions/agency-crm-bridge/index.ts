@@ -407,6 +407,44 @@ Deno.serve(async (request) => {
       return await respond(data);
     }
 
+    if (operation === "list_commission_details") {
+      const year = Number(body?.year);
+      const commercialId = clean(body?.commercialId);
+      if (!Number.isInteger(year) || year < 2020 || year > 2100) {
+        return await respond({ error: "Année invalide." }, 400);
+      }
+      if (commercialId && !validUuid(commercialId)) return await respond({ error: "Commercial invalide." }, 400);
+      let detailsQuery = admin
+        .from("performances_clients")
+        .select("period_code, etablissement_id, chiffre_affaires, marge, prime_taux, prime_montant, prime_beneficiaire_id, user_id, establishment:establishments!performances_clients_etablissement_id_fkey(nom), commercial:profiles!performances_clients_user_id_fkey(prenom, nom), beneficiary:profiles!performances_clients_prime_beneficiaire_id_fkey(prenom, nom)")
+        .eq("statut_cloture", "confirme")
+        .not("prime_montant", "is", null)
+        .gte("period_code", `${year}-01`)
+        .lte("period_code", `${year}-12`)
+        .order("period_code", { ascending: true })
+        .order("etablissement_id", { ascending: true })
+        .range(0, 4999);
+      if (commercialId) detailsQuery = detailsQuery.eq("prime_beneficiaire_id", commercialId);
+      const { data, error } = await detailsQuery;
+      if (error) throw error;
+      const person = (profile: { prenom?: string | null; nom?: string | null } | null) =>
+        [profile?.prenom, profile?.nom].filter(Boolean).join(" ") || null;
+      return await respond({
+        year,
+        details: (data ?? []).map((row) => ({
+          periodCode: row.period_code,
+          establishmentId: row.etablissement_id,
+          client: row.establishment?.nom ?? "",
+          commercialId: row.user_id,
+          commercial: person(row.commercial),
+          beneficiaryId: row.prime_beneficiaire_id,
+          beneficiary: person(row.beneficiary),
+          rate: row.prime_taux,
+          amount: row.prime_montant,
+        })),
+      });
+    }
+
     if (operation === "get_commission_rules") {
       const { data, error } = await admin
         .from("commission_rules")

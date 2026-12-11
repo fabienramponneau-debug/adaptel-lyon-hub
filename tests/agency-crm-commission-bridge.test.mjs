@@ -36,9 +36,14 @@ async function call(operation, fields = {}, withSecret = true, options = {}) {
           actions: options.events ?? [],
           parametrages: [{ id, categorie: "activite", valeur: "Hôtel" }],
           establishments: options.establishment ?? [{ id, nom: "Client recette", client_triggered_by: id, prime_declared_at: declaredAt, client_conversion_history: [] }],
+          performances_clients: options.performances ?? [{
+            period_code: "2026-10", etablissement_id: id, chiffre_affaires: 10, marge: 4,
+            prime_taux: 0, prime_montant: 0, prime_beneficiaire_id: null, user_id: id,
+            establishment: { nom: "Client recette" }, commercial: { prenom: "Benoit", nom: "PELISSON" }, beneficiary: null,
+          }],
         }[table];
         const query = { then: (resolve, reject) => Promise.resolve({ data, error: null }).then(resolve, reject) };
-        for (const method of ["select", "eq", "in", "not", "or", "range", "order", "maybeSingle", "single", "update", "insert", "upsert"]) {
+        for (const method of ["select", "eq", "in", "not", "or", "gte", "lte", "range", "order", "maybeSingle", "single", "update", "insert", "upsert"]) {
           query[method] = (...args) => { calls.push({ table, method, args }); return query; };
         }
         if (table === "actions") {
@@ -62,7 +67,7 @@ async function call(operation, fields = {}, withSecret = true, options = {}) {
 }
 
 test("les nouvelles opérations du pont sont interdites sans secret et n’écrivent rien", async () => {
-  for (const operation of ["get_crm_agency_objective", "set_crm_agency_objective", "get_crm_action_objectives", "set_crm_action_objectives", "list_pending_crm_commissions", "review_crm_commission", "list_crm_planning_estimates", "update_crm_erp_code", "create_crm_establishment_from_agency", "set_crm_commercial", "list_crm_duplicates", "merge_crm_establishments", "list_crm_reference_values", "update_crm_establishment_profile", ...CRM_APP_OPERATIONS]) {
+  for (const operation of ["get_crm_agency_objective", "set_crm_agency_objective", "get_crm_action_objectives", "set_crm_action_objectives", "list_pending_crm_commissions", "review_crm_commission", "list_commission_details", "list_crm_planning_estimates", "update_crm_erp_code", "create_crm_establishment_from_agency", "set_crm_commercial", "list_crm_duplicates", "merge_crm_establishments", "list_crm_reference_values", "update_crm_establishment_profile", ...CRM_APP_OPERATIONS]) {
     const result = await call(operation, {}, false);
     assert.equal(result.status, 401);
     assert.equal(result.calls.length, 0);
@@ -190,4 +195,21 @@ test("le pont refuse une fusion sans confirmation et traduit un conflit métier"
   });
   assert.equal(result.status, 409);
   assert.equal(result.calls.find((item) => item.name === "merge_crm_establishments").args.p_keep_id, id);
+});
+
+test("le détail des primes est une lecture par année, commercial et client", async () => {
+  const invalid = await call("list_commission_details", { year: 2019 });
+  assert.equal(invalid.status, 400);
+  assert.ok(!invalid.calls.some((item) => item.table === "performances_clients"));
+  const result = await call("list_commission_details", { year: 2026 });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.details[0], {
+    periodCode: "2026-10", establishmentId: id, client: "Client recette",
+    commercialId: id, commercial: "Benoit PELISSON", beneficiaryId: null, beneficiary: null, rate: 0, amount: 0,
+  });
+  const reads = result.calls.filter((item) => item.table === "performances_clients");
+  assert.ok(reads.some((item) => item.method === "eq" && item.args[0] === "statut_cloture" && item.args[1] === "confirme"));
+  assert.ok(reads.some((item) => item.method === "gte" && item.args[1] === "2026-01"));
+  assert.ok(reads.some((item) => item.method === "lte" && item.args[1] === "2026-12"));
+  assert.ok(!reads.some((item) => ["insert", "update", "upsert"].includes(item.method)));
 });
