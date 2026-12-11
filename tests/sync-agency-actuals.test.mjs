@@ -129,8 +129,14 @@ test("une attribution ultérieure ne transforme pas un mois historiquement sans 
     etablissement_id: prospect.id, previous_commercial_id: null, new_commercial_id: "commercial", changed_at: "2026-11-10T00:00:00Z",
   }] });
   assert.equal(result.status, 200);
-  assert.equal(result.body.skippedWithoutCommercial, 1);
-  assert.equal(result.financialWrites.length, 0);
+  assert.equal(result.body.skippedWithoutCommercial, 0);
+  assert.equal(result.body.unassignedActuals, 1);
+  assert.equal(result.financialWrites.length, 1);
+  const row = result.financialWrites[0].payload[0];
+  assert.equal(row.user_id, null);
+  assert.equal(row.prime_taux, 0);
+  assert.equal(row.prime_montant, 0);
+  assert.equal(row.chiffre_affaires, 100);
 });
 
 test("une révision ERP garde le commercial historique et ne rouvre pas la prime", async () => {
@@ -158,9 +164,11 @@ test("le bilan distingue les réels reçus, non reliés, non transmis et non rec
   assert.equal(result.requests.length, 1);
   assert.equal(result.requests[0].includeErpCoverage, true);
   assert.equal(result.body.receivedActuals, 1);
-  assert.equal(result.body.skippedWithoutCommercial, 1);
+  assert.equal(result.body.skippedWithoutCommercial, 0);
+  assert.equal(result.body.unassignedActuals, 1);
   assert.deepEqual(result.body.erpCoverage, { erpRows: 4, withoutLink: 1, unrecognizedErp: 1, notTransmitted: 1 });
-  assert.equal(result.financialWrites.length, 0);
+  assert.equal(result.financialWrites.length, 1);
+  assert.equal(result.financialWrites[0].payload[0].user_id, null);
   assert.equal(result.journalWrites.at(-1).response_body.crmCoverageVerified, true);
   assert.deepEqual(result.journalWrites.at(-1).response_body.erpMonths, [month]);
   const noLinks = await sync([], { establishments: [], coverage: [month] });

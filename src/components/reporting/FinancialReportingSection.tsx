@@ -11,6 +11,7 @@ export type FinancialTab = "summary" | "forecast" | "actual" | "activity" | "com
 
 interface MonthSummary { objectiveRows: number; forecastRows: number; planningRows: number; hoursRows: number; comparisonRows: number; commissionRows: number; previousRows: number; month: number; objectiveCa: number; objectiveMargin: number; forecastCa: number; forecastMargin: number; planningEstimateCa: number; planningEstimateMargin: number; actualCa: number; actualMargin: number; marginBeforeCet: number; marginAfterCet: number; afterCetRows: number; hoursBilled: number; previousYearCa: number; prime: number; clients: Set<string>; marginReferences: Set<string>; confirmed: boolean; actualRows: number; confirmedRows: number }
 interface AgencyMonth { periodCode: string; actualRows: number; planningRows: number; revenue: number; before: number; after: number; afterRows: number; planning: number }
+interface ActualRow { user_id: string | null; period_code: string; etablissement_id: string; chiffre_affaires: number; marge: number; marge_apres_cet: number | null; heures_facturees: number | null; statut_cloture: string; establishment: { is_agency: boolean } | null }
 interface ErpMonth { periodCode: string; revenue: number; marginBeforeCet: number; marginAfterCet: number; hoursBilled: number; erpRows: number }
 const ACTIONS = { visite: "Visites", phoning: "Phoning", mailing: "Mailing", rdv: "Rendez-vous" } as const;
 type ActionKind = keyof typeof ACTIONS;
@@ -71,16 +72,15 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
     const previousEnd = `${year - 1}-12`;
     let targets = supabase.from("objectifs_financiers").select("user_id, period_code, objectif_ca, objectif_marge, reference_marge").gte("period_code", start).lte("period_code", end);
     let forecasts = supabase.from("previsions_clients").select("user_id, period_code, chiffre_affaires_previsionnel, marge_previsionnelle, chiffre_affaires_estime_planning, marge_estimee_planning, planning_synced_at").gte("period_code", start).lte("period_code", end);
-    let actuals = supabase.from("performances_clients").select("user_id, period_code, etablissement_id, chiffre_affaires, marge, marge_apres_cet, heures_facturees, statut_cloture").gte("period_code", start).lte("period_code", end);
+    let actuals = supabase.from("performances_clients").select("user_id, period_code, etablissement_id, chiffre_affaires, marge, marge_apres_cet, heures_facturees, statut_cloture, establishment:establishments!performances_clients_etablissement_id_fkey(is_agency)").gte("period_code", start).lte("period_code", end);
     const finance = supabase.rpc("crm_reporting_finance_v1", { p_year: year, p_user_id: activeUserId });
     let previousActuals = supabase.from("performances_clients").select("period_code, chiffre_affaires, statut_cloture").gte("period_code", previousStart).lte("period_code", previousEnd);
     if (activeUserId) { targets = targets.eq("user_id", activeUserId); forecasts = forecasts.eq("user_id", activeUserId); actuals = actuals.eq("user_id", activeUserId); previousActuals = previousActuals.eq("user_id", activeUserId); }
-    else previousActuals = previousActuals.not("user_id", "is", null);
     try {
       const [targetRows, forecastRows, actualRows, financeResult, previousRows] = await Promise.all([
         readPortfolioPages((from, to) => targets.order("id").range(from, to)),
         readPortfolioPages((from, to) => forecasts.order("id").range(from, to)),
-        readPortfolioPages((from, to) => actuals.order("id").range(from, to)),
+        readPortfolioPages<ActualRow>((from, to) => actuals.order("id").range(from, to)),
         finance,
         readPortfolioPages((from, to) => previousActuals.order("id").range(from, to)),
       ]);
@@ -114,18 +114,16 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
       }
       const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { row.forecastRows++; row.forecastCa += Number(item.chiffre_affaires_previsionnel); row.forecastMargin += Number(item.marge_previsionnelle); if (item.planning_synced_at) { row.planningRows++; row.planningEstimateCa += Number(item.chiffre_affaires_estime_planning); row.planningEstimateMargin += Number(item.marge_estimee_planning); } } }
     for (const item of actualRows) {
-      if (item.user_id === null) {
-        if (item.statut_cloture === "confirme") {
-          const agency = agencyMonth(item.period_code);
-          agency.actualRows++;
-          agency.revenue += Number(item.chiffre_affaires);
-          agency.before += Number(item.marge);
-          if (item.marge_apres_cet !== null) {
-            agency.after += Number(item.marge_apres_cet);
-            agency.afterRows++;
-          }
+      const agencyPortfolio = item.user_id === null && item.establishment?.is_agency === true;
+      if (agencyPortfolio && item.statut_cloture === "confirme") {
+        const agency = agencyMonth(item.period_code);
+        agency.actualRows++;
+        agency.revenue += Number(item.chiffre_affaires);
+        agency.before += Number(item.marge);
+        if (item.marge_apres_cet !== null) {
+          agency.after += Number(item.marge_apres_cet);
+          agency.afterRows++;
         }
-        continue;
       }
       const row = next[Number(item.period_code.slice(5, 7)) - 1];
       if (!row) continue;
@@ -296,7 +294,7 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
         rows={[["Agence", plan(agencySum("planning"), agencySum("planningRows")),
           money(agencySum("revenue"), agencySum("actualRows")), money(agencySum("before"), agencySum("actualRows")),
           money(agencySum("after"), agencySum("afterRows") > 0 && agencySum("afterRows") === agencySum("actualRows"))]]}
-        description="Établissements rattachés directement à l’Agence. Les réels figurent déjà dans le global ERP." />}
+        description="Établissements rattachés directement à l’Agence. Leur CA est compris dans le réalisé confirmé." />}
       {tab === "forecast" && <FinanceTable title="Objectifs et prévisionnel" headings={["Période", "Objectif CA", "Objectif marge", "CA prévisionnel", "Marge prévisionnelle", "CA planning agence"]}
         rows={visible.map((row) => [MONTHS[row.month - 1], money(row.objectiveCa, row.objectiveRows), money(row.objectiveMargin, row.objectiveRows),
           money(row.forecastCa, row.forecastRows), money(row.forecastMargin, row.forecastRows), plan(row.planningEstimateCa, row.planningRows)])}

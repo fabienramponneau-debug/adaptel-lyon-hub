@@ -162,8 +162,8 @@ actif. Elle appelle `crm-agence-entrant` avec l'operation
 - seuls les mois confirmes par l'agence sont importes ;
 - un mois deja importe n'est jamais supprime automatiquement : une reouverture
   agence conserve le dernier cloture CRM jusqu'a une nouvelle confirmation ;
-- un client sans `commercial_id` n'est attribue a aucun commercial et est
-  signale dans le bilan de synchronisation ;
+- un client sans `commercial_id` est enregistre sans commercial et sans prime :
+  son CA reste dans le total, et il n'est pas attribue a un commercial nomme plus tard ;
 - le contrat d'une ligne est `{ agencyClientId, periodCode, revenue, marginBeforeCet, marginAfterCet, hoursBilled, hoursPaid, confirmedAt, source }` ; aucun repli sur l'ancien champ ambigu `margin` n'est effectue ;
 - une nouvelle periode utilise le commercial valable pour le mois dans `establishment_assignment_history` ; une ligne existante conserve son `user_id` ;
 - une ligne confirmee identique ou dont `confirmedAt` n'est pas plus recent n'est pas reecrite ;

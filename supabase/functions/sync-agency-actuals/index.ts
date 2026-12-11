@@ -441,15 +441,15 @@ Deno.serve(async (request) => {
     const inserts = [];
     let unchangedActuals = 0;
     let skippedManual = 0;
+    let unassignedActuals = 0;
     for (const row of rows) {
       const existing = existingByKey.get(`${row.etablissement_id}|${row.period_code}`);
       if (!existing) {
-        if (!row.user_id && !agencyScopes.has(`${row.etablissement_id}|${row.period_code}`)) {
-          skippedWithoutCommercial++;
-          continue;
-        }
-        // Un complément d'un mois déjà importé ne doit pas créer de prime.
-        inserts.push(synchronizedPeriods.has(row.period_code)
+        // Un mois sans commercial reste dans le CA. Il n'est attribué à personne
+        // et ne crée pas de prime, même si un commercial est nommé plus tard.
+        const withoutCommercial = !row.user_id && !agencyScopes.has(`${row.etablissement_id}|${row.period_code}`);
+        if (withoutCommercial) unassignedActuals++;
+        inserts.push(synchronizedPeriods.has(row.period_code) || withoutCommercial
           ? { ...row, prime_montant: 0, prime_taux: 0 } : row);
         continue;
       }
@@ -501,6 +501,7 @@ Deno.serve(async (request) => {
       updatedActuals: updates.length,
       unchangedActuals,
       skippedWithoutCommercial,
+      unassignedActuals,
       skippedManual,
       skippedInvalid,
       fromPeriod,
