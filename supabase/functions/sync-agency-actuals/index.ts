@@ -444,7 +444,7 @@ Deno.serve(async (request) => {
           || new Set(month.confirmedAgencyClientIds).size !== month.confirmedAgencyClientIds.length
           || !Number.isSafeInteger(month.unmatchedErpRows) || month.unmatchedErpRows < 0
           || !Number.isFinite(month.revenue) || !Number.isFinite(month.marginBeforeCet)
-          || !Number.isFinite(month.marginAfterCet) || !Number.isFinite(month.hoursBilled) || month.hoursBilled < 0) {
+          || !Number.isFinite(month.marginAfterCet) || !Number.isFinite(month.hoursBilled)) {
           return json({ error: "Couverture ERP agence invalide ; aucune donnée CRM n’a été modifiée." }, 502);
         }
         periods.add(month.periodCode);
