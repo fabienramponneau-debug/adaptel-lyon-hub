@@ -27,8 +27,27 @@ export function dansPerimetre(perimetre: Perimetre, ligne: LignePortefeuille) {
   return perimetre.type === "commerciaux" || ligne.user_id === perimetre.userId;
 }
 
-/** L'objectif de CA est saisi par commercial : il n'existe pas encore d'objectif global Agence. */
+/** Vue Agence : l'objectif est le budget Agence saisi dans l'App, pas la somme des objectifs commerciaux. */
 export const objectifApplicable = (perimetre: Perimetre) => perimetre.type !== "agence";
+
+type LigneBudget = { period_code: string; objectif_ca: number | null; objectif_marge: number | null };
+type RequeteBudget = {
+  select: (colonnes: string) => RequeteBudget;
+  gte: (colonne: string, valeur: string) => RequeteBudget;
+  lte: (colonne: string, valeur: string) => RequeteBudget;
+  order: (colonne: string) => PromiseLike<{ data: LigneBudget[] | null; error: { message: string } | null }>;
+};
+
+/** Budget Agence (objectifs_financiers_agence), lu entre deux mois inclus. Vide si indisponible. */
+export async function lireBudgetAgence(client: unknown, debut: string, fin: string): Promise<LigneBudget[]> {
+  const { data, error } = await (client as { from: (table: string) => RequeteBudget }).from("objectifs_financiers_agence")
+    .select("period_code, objectif_ca, objectif_marge").gte("period_code", debut).lte("period_code", fin).order("period_code");
+  if (error) {
+    console.warn("Budget Agence indisponible", error.message);
+    return [];
+  }
+  return data ?? [];
+}
 
 export const libellePerimetre = (perimetre: Perimetre, nomCommercial = "") =>
   perimetre.type === "agence" ? "Agence · toute l’activité"

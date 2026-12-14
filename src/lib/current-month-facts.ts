@@ -2,7 +2,7 @@ import { endOfMonth, format, startOfMonth } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { readPortfolioPages } from "@/lib/portfolio";
 import { planningLabel } from "@/lib/reporting-finance";
-import { dansPerimetre, objectifApplicable, type LignePortefeuille, type Perimetre } from "@/lib/perimetre";
+import { dansPerimetre, lireBudgetAgence, objectifApplicable, type LignePortefeuille, type Perimetre } from "@/lib/perimetre";
 
 const euros = (value: number) => value.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 
@@ -48,7 +48,8 @@ export async function loadCommercialMonthFacts(cible: string | Perimetre): Promi
     lignes("performances_clients", "chiffre_affaires"),
     actionsQuery,
   ]);
-  const objectives = objectifApplicable(perimetre) ? objectivesAll : [];
+  const budget = perimetre.type === "agence" ? await lireBudgetAgence(supabase, period, period) : [];
+  const objectives = objectifApplicable(perimetre) ? objectivesAll : budget;
   const planning = planningAll.filter((ligne) => dansPerimetre(perimetre, ligne));
   const actuals = actualsAll.filter((ligne) => dansPerimetre(perimetre, ligne));
   let actionTarget: number | null = null;
@@ -73,7 +74,7 @@ export async function loadCommercialMonthFacts(cible: string | Perimetre): Promi
   const objectiveSum = objectives.reduce((total, row) => total + Number(row.objectif_ca ?? 0), 0);
   const planningSum = planning.reduce((total, row) => total + Number(row.montant ?? 0), 0);
   return {
-    objective: !objectifApplicable(perimetre) ? "Non défini" : objectives.length > 0 ? euros(objectiveSum) : "Pas d'objectif",
+    objective: objectives.length > 0 ? euros(objectiveSum) : perimetre.type === "agence" ? "Budget non saisi" : "Pas d'objectif",
     planning: planningLabel(planning.length > 0 ? planningSum : null, euros),
     actual: actuals.length > 0 ? euros(actuals.reduce((total, row) => total + Number(row.montant ?? 0), 0)) : "Non clôturé",
     closed: actuals.length > 0,

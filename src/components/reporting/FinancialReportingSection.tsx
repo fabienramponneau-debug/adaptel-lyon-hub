@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useUserView } from "@/contexts/UserViewContext";
 import { portfolioCommercialId, readPortfolioPages } from "@/lib/portfolio";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { dansPerimetre, estAgence, libellePerimetre, objectifApplicable, type Perimetre } from "@/lib/perimetre";
+import { dansPerimetre, estAgence, libellePerimetre, lireBudgetAgence, objectifApplicable, type Perimetre } from "@/lib/perimetre";
 import { estimateCommission, planningLabel, type CommissionEstimateInput } from "@/lib/reporting-finance";
 
 export type FinancialTab = "summary" | "forecast" | "actual" | "activity" | "commissions";
@@ -81,12 +81,13 @@ export function FinancialReportingSection({ year, month, tab, revision, perimetr
     let previousActuals = supabase.from("performances_clients").select("user_id, period_code, chiffre_affaires, statut_cloture, establishment:establishments!performances_clients_etablissement_id_fkey(is_agency)").gte("period_code", previousStart).lte("period_code", previousEnd);
     if (activeUserId) { targets = targets.eq("user_id", activeUserId); forecasts = forecasts.eq("user_id", activeUserId); actuals = actuals.eq("user_id", activeUserId); previousActuals = previousActuals.eq("user_id", activeUserId); }
     try {
-      const [targetRows, forecastRows, actualRows, financeResult, previousRows] = await Promise.all([
+      const [targetRows, forecastRows, actualRows, financeResult, previousRows, budgetRows] = await Promise.all([
         readPortfolioPages((from, to) => targets.order("id").range(from, to)),
         readPortfolioPages((from, to) => forecasts.order("id").range(from, to)),
         readPortfolioPages<ActualRow>((from, to) => actuals.order("id").range(from, to)),
         finance,
         readPortfolioPages((from, to) => previousActuals.order("id").range(from, to)),
+        perimetre.type === "agence" ? lireBudgetAgence(supabase, start, end) : Promise.resolve([]),
       ]);
       if (request !== sequence.current) return;
       if (financeResult.error || !financeResult.data) throw financeResult.error;
@@ -106,6 +107,7 @@ export function FinancialReportingSection({ year, month, tab, revision, perimetr
       return created;
     };
     const marginReferenceByUserPeriod = new Map<string, string>();
+    for (const item of budgetRows) { const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { row.objectiveRows++; row.objectiveCa += Number(item.objectif_ca ?? 0); row.objectiveMargin += Number(item.objectif_marge ?? 0); row.marginReferences.add("avant_cet"); } }
     for (const item of objectifApplicable(perimetre) ? targetRows : []) { const row = next[Number(item.period_code.slice(5, 7)) - 1]; if (row) { const reference = item.reference_marge ?? "avant_cet"; row.objectiveRows++; row.objectiveCa += Number(item.objectif_ca); row.objectiveMargin += Number(item.objectif_marge); row.marginReferences.add(reference); marginReferenceByUserPeriod.set(`${item.user_id}|${item.period_code}`, reference); } }
     for (const item of forecastRows) {
       if (estAgence(item) && item.planning_synced_at) {
@@ -252,7 +254,7 @@ export function FinancialReportingSection({ year, month, tab, revision, perimetr
         </SectionPanel>}
         <SectionPanel icon={<Target />} title="Chiffre d’affaires et objectifs" subtitle="Objectif, planning et réalisé confirmé sur la période choisie.">
           <FinanceMetrics items={[
-            ["Objectif de CA", objectifApplicable(perimetre) ? money(target, sum("objectiveRows")) : "Non défini"],
+            ["Objectif de CA", sum("objectiveRows") ? currency(target) : perimetre.type === "agence" ? "Budget non saisi" : "—"],
             ["CA planning", plan(sum("planningEstimateCa"), sum("planningRows"))],
             ["Réalisé confirmé", money(actual, confirmed)],
             ["Progression", progress === null ? "—" : `${progress} %`],
