@@ -289,8 +289,8 @@ export function SuggestionCard({
     <>
       <Card
         className={[
-          "p-4 transition-colors cursor-default border border-slate-200",
-          isTraite ? "opacity-60 bg-slate-50" : "hover:bg-slate-50",
+          "rounded-xl p-4 transition cursor-default border border-slate-100 shadow-none",
+          isTraite ? "opacity-60 bg-slate-50" : "hover:border-slate-200 hover:shadow-[0_6px_16px_-12px_rgba(15,23,42,0.25)]",
         ].join(" ")}
         onClick={onClick}
       >
@@ -298,13 +298,13 @@ export function SuggestionCard({
           {/* Ligne 1 : Nom + priorité */}
           <div className="flex items-start justify-between gap-3">
             <div className="flex-1 min-w-0">
-              <h4 className="font-semibold text-[14px] text-slate-900 truncate">
+              <h4 className="truncate text-[13.5px] font-bold text-slate-800">
                 {suggestion.titre}
               </h4>
             </div>
             <div
               className={[
-                "inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-medium",
+                "inline-flex items-center px-2 py-0.5 rounded-full border text-[11px] font-extrabold",
                 priorityClasses,
               ].join(" ")}
             >
@@ -318,7 +318,7 @@ export function SuggestionCard({
 
           {/* Type + date + commentaire */}
           <div className="space-y-1">
-            <div className="inline-flex items-center px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700">
+            <div className="inline-flex items-center rounded-full bg-[#E8EDF2] px-2 py-0.5 text-[11px] font-extrabold text-slate-600">
               {typeLabel}
             </div>
             <p className="text-[11px] text-slate-500">

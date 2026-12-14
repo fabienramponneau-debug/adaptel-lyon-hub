@@ -4,20 +4,13 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { DashboardStats } from "@/components/DashboardStats";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { ACTION_TONS, CountPill, EmptyState, KpiCard, PageHeader, PeriodNav, SectionPanel, StatTile, TEINTES, type Ton } from "@/components/premium";
 import {
   Calendar,
   Phone,
   Mail,
   MapPin,
   Bell,
-  ChevronLeft,
-  ChevronRight,
   Lightbulb,
   TrendingUp,
   LayoutDashboard,
@@ -38,7 +31,6 @@ import { fr } from "date-fns/locale";
 import { SuggestionCard } from "@/components/SuggestionCard";
 import { SuggestionForm } from "@/components/SuggestionForm";
 import { EstablishmentSheet } from "@/components/EstablishmentSheet";
-import { Badge } from "@/components/ui/badge";
 import { useUserView } from "@/contexts/UserViewContext";
 import { readPortfolioPages } from "@/lib/portfolio";
 import { planningLabel } from "@/lib/reporting-finance";
@@ -492,15 +484,15 @@ const Dashboard = () => {
   const getActionIcon = (type: string) => {
     switch (type) {
       case "phoning":
-        return <Phone className="h-4 w-4 text-blue-600" />;
+        return <Phone className="h-3.5 w-3.5" />;
       case "mailing":
-        return <Mail className="h-4 w-4 text-green-600" />;
+        return <Mail className="h-3.5 w-3.5" />;
       case "visite":
-        return <MapPin className="h-4 w-4 text-purple-600" />;
+        return <MapPin className="h-3.5 w-3.5" />;
       case "rdv":
-        return <Calendar className="h-4 w-4 text-orange-600" />;
+        return <Calendar className="h-3.5 w-3.5" />;
       default:
-        return <Bell className="h-4 w-4 text-gray-600" />;
+        return <Bell className="h-3.5 w-3.5" />;
     }
   };
 
@@ -529,89 +521,36 @@ const Dashboard = () => {
     }
   };
 
-  const renderActionRow = (action: Action) => {
-    const dateLabel = format(new Date(action.date_action), "dd MMM", {
-      locale: fr,
-    });
+  const renderActionItem = (action: Action, reminder: boolean) => {
+    const baseDate = reminder ? action.relance_date || action.date_action || "" : action.date_action;
+    const date = baseDate ? new Date(baseDate) : null;
     const label = getActionLabel(action.type);
     const nom = action.etablissement?.nom || "Établissement inconnu";
-    const icon = getActionIcon(action.type);
+    const tone = reminder ? "orange" : ACTION_TONS[action.type] ?? "ardoise";
+    const teinte = TEINTES[tone];
 
     return (
-      <div
+      <button
+        type="button"
         key={action.id}
-        className="flex items-start gap-3 p-3 rounded-lg border border-gray-100 bg-white hover:border-blue-200 hover:shadow-sm transition-all duration-200 cursor-pointer group"
+        className="group flex w-full items-start gap-3 rounded-xl border border-slate-100 bg-white p-3 text-left transition hover:border-slate-200 hover:shadow-[0_6px_16px_-10px_rgba(15,23,42,0.25)]"
         onClick={() => openEstablishment(action.etablissement_id)}
       >
-        <div className="mt-0.5 p-1.5 rounded-lg bg-blue-50 group-hover:bg-blue-100 transition-colors">
-          {icon}
-        </div>
-        <div className="flex-1 min-w-0 space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-semibold text-sm truncate text-gray-900 group-hover:text-blue-700 transition-colors">
-              {nom}
-            </p>
-            <span className="text-xs text-gray-500 whitespace-nowrap bg-gray-50 px-2 py-1 rounded-full">
-              {dateLabel}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge variant="secondary" className="text-xs font-medium">
-              {label}
-            </Badge>
-          </div>
+        <span className="flex w-11 shrink-0 flex-col items-center rounded-lg py-1" style={{ background: teinte.fond, color: teinte.texte }}>
+          <span className="text-[16px] font-black leading-none tabular-nums">{date ? format(date, "dd") : "–"}</span>
+          <span className="mt-0.5 text-[9.5px] font-extrabold uppercase tracking-wide">{date ? format(date, "MMM", { locale: fr }).replace(".", "") : ""}</span>
+        </span>
+        <span className="min-w-0 flex-1 space-y-1">
+          <span className="block truncate text-[13.5px] font-bold text-slate-800 group-hover:text-slate-950">{nom}</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-extrabold" style={{ background: teinte.fond, color: teinte.texte }}>
+            {getActionIcon(action.type)}
+            {reminder ? `Rappel · ${label}` : label}
+          </span>
           {action.commentaire && (
-            <p className="text-xs text-gray-600 line-clamp-2 mt-1">
-              {action.commentaire}
-            </p>
+            <span className="block text-[12px] leading-snug text-slate-500 line-clamp-2">{action.commentaire}</span>
           )}
-        </div>
-      </div>
-    );
-  };
-
-  const renderReminderRow = (action: Action) => {
-    const baseDate = action.relance_date || action.date_action || "";
-    const dateLabel = baseDate
-      ? format(new Date(baseDate), "dd MMM", { locale: fr })
-      : "";
-    const label = getActionLabel(action.type);
-    const nom = action.etablissement?.nom || "Établissement inconnu";
-    const icon = getActionIcon(action.type);
-
-    return (
-      <div
-        key={action.id}
-        className="flex items-start gap-3 p-3 rounded-lg border border-gray-100 bg-white hover:border-orange-200 hover:shadow-sm transition-all duration-200 cursor-pointer group"
-        onClick={() => openEstablishment(action.etablissement_id)}
-      >
-        <div className="mt-0.5 p-1.5 rounded-lg bg-orange-50 group-hover:bg-orange-100 transition-colors">
-          {icon}
-        </div>
-        <div className="flex-1 min-w-0 space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-semibold text-sm truncate text-gray-900 group-hover:text-orange-700 transition-colors">
-              {nom}
-            </p>
-            <span className="text-xs text-gray-500 whitespace-nowrap bg-gray-50 px-2 py-1 rounded-full">
-              {dateLabel}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge
-              variant="secondary"
-              className="text-xs font-medium bg-orange-100 text-orange-800"
-            >
-              Rappel · {label}
-            </Badge>
-          </div>
-          {action.commentaire && (
-            <p className="text-xs text-gray-600 line-clamp-2 mt-1">
-              {action.commentaire}
-            </p>
-          )}
-        </div>
-      </div>
+        </span>
+      </button>
     );
   };
 
@@ -619,67 +558,29 @@ const Dashboard = () => {
     const byDayIndex = new Set<number>();
     list.forEach((a) => {
       if (a.type !== "visite" && a.type !== "rdv") return;
-      const d = parseISO(a.date_action);
-      const idx = d.getDay();
-      byDayIndex.add(idx);
+      byDayIndex.add(parseISO(a.date_action).getDay());
     });
-
-    const labels = [
-      "Dimanche",
-      "Lundi",
-      "Mardi",
-      "Mercredi",
-      "Jeudi",
-      "Vendredi",
-      "Samedi",
-    ];
-
+    const labels = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
     const ordered: string[] = [];
-    for (let i = 1; i <= 6; i++) {
-      if (byDayIndex.has(i)) ordered.push(labels[i]);
-    }
+    for (let i = 1; i <= 6; i++) if (byDayIndex.has(i)) ordered.push(labels[i]);
     if (byDayIndex.has(0)) ordered.push(labels[0]);
-
-    if (ordered.length === 0) return "Aucune";
-    return ordered.join(" - ");
+    return ordered.length === 0 ? "Aucune" : ordered.join(" · ");
   };
 
   // Méta pour les semaines (-1, 0, 1) de la synthèse
   const getWeekMeta = () => {
     const today = new Date();
     const todayWeekStart = startOfWeek(today, { weekStartsOn: 1 });
-    const baseWeekStart = startOfWeek(
-      addWeeks(today, summaryOffset),
-      { weekStartsOn: 1 }
-    );
-
-    const meta: Record<
-      WeekKey,
-      { start: Date; weekNumber: number; isCurrentWeek: boolean }
-    > = {
-      "-1": {
-        start: addWeeks(baseWeekStart, -1),
-        weekNumber: 0,
-        isCurrentWeek: false,
-      },
-      "0": {
-        start: baseWeekStart,
-        weekNumber: 0,
-        isCurrentWeek: false,
-      },
-      "1": {
-        start: addWeeks(baseWeekStart, 1),
-        weekNumber: 0,
-        isCurrentWeek: false,
-      },
+    const baseWeekStart = startOfWeek(addWeeks(today, summaryOffset), { weekStartsOn: 1 });
+    const meta: Record<WeekKey, { start: Date; weekNumber: number; isCurrentWeek: boolean }> = {
+      "-1": { start: addWeeks(baseWeekStart, -1), weekNumber: 0, isCurrentWeek: false },
+      "0": { start: baseWeekStart, weekNumber: 0, isCurrentWeek: false },
+      "1": { start: addWeeks(baseWeekStart, 1), weekNumber: 0, isCurrentWeek: false },
     };
-
     (Object.keys(meta) as WeekKey[]).forEach((k) => {
       meta[k].weekNumber = getISOWeek(meta[k].start);
-      meta[k].isCurrentWeek =
-        meta[k].start.getTime() === todayWeekStart.getTime();
+      meta[k].isCurrentWeek = meta[k].start.getTime() === todayWeekStart.getTime();
     });
-
     return meta;
   };
 
@@ -689,130 +590,75 @@ const Dashboard = () => {
     const list = weeklyActions[weekKey] || [];
     const visites = list.filter((a) => a.type === "visite").length;
     const rdv = list.filter((a) => a.type === "rdv").length;
-
-    const byType: Record<string, Action[]> = {
-      phoning: [],
-      mailing: [],
-      visite: [],
-      rdv: [],
-    };
+    const byType: Record<string, Action[]> = { phoning: [], mailing: [], visite: [], rdv: [] };
     list.forEach((a) => {
       if (!byType[a.type]) byType[a.type] = [];
       byType[a.type].push(a);
     });
-
-    const prospectionDaysLabel = getProspectionDaysLabel(list);
     const meta = weekMeta[weekKey];
-
-    const weekLabel = meta.isCurrentWeek
-      ? `Semaine ${meta.weekNumber} – Semaine en cours`
-      : `Semaine ${meta.weekNumber}`;
+    const debut = meta.start;
+    const fin = addWeeks(debut, 1);
+    fin.setDate(fin.getDate() - 1);
 
     return (
-      <Card className="border border-gray-200 shadow-sm hover:shadow-md transition-shadow.duration-200">
-        <CardHeader className="pb-3 bg-gradient-to-r from-gray-50 to-white border-b border-gray-100">
-          <div className="flex items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-3 text-sm font-semibold text-gray-900">
-              <div className="p-1.5 rounded-lg bg-blue-50">
-                <Calendar className="h-4 w-4 text-blue-600" />
-              </div>
-              <span>{title}</span>
-            </CardTitle>
-            <Badge variant="outline" className="text-[10px] h-6 px-2">
-              {weekLabel}
-            </Badge>
+      <div className={`flex flex-col overflow-hidden rounded-2xl border bg-white ${meta.isCurrentWeek ? "border-slate-300 shadow-[0_10px_24px_-16px_rgba(15,23,42,0.35)]" : "border-slate-200/80"}`}>
+        <div className={`flex items-center justify-between gap-2 px-4 py-3 ${meta.isCurrentWeek ? "bg-[#1F2937] text-white" : "border-b border-slate-100 bg-[#F8FAFC]"}`}>
+          <div className="min-w-0">
+            <p className={`text-[13.5px] font-black ${meta.isCurrentWeek ? "text-white" : "text-slate-800"}`}>{title}</p>
+            <p className={`text-[11.5px] font-semibold ${meta.isCurrentWeek ? "text-white/60" : "text-slate-400"}`}>
+              S{meta.weekNumber} · {format(debut, "dd MMM", { locale: fr })} → {format(fin, "dd MMM", { locale: fr })}
+            </p>
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-              <div className="flex.items-center gap-2 mb-1">
-                <div className="p-1 rounded-lg bg-purple-50">
-                  <MapPin className="h-3 w-3 text-purple-600" />
-                </div>
-                <span className="text-xs font-medium text-gray-600">
-                  Visites
-                </span>
-              </div>
-              <div className="text-lg font-bold text-gray-900">
-                {visites}
-              </div>
-            </div>
-            <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-              <div className="flex.items-center gap-2 mb-1">
-                <div className="p-1 rounded-lg bg-orange-50">
-                  <Calendar className="h-3 w-3 text-orange-600" />
-                </div>
-                <span className="text-xs font-medium text-gray-600">
-                  RDV
-                </span>
-              </div>
-              <div className="text-lg font-bold text-gray-900">
-                {rdv}
-              </div>
-            </div>
+          <CountPill dark={meta.isCurrentWeek}>{list.length}</CountPill>
+        </div>
+        <div className="flex flex-1 flex-col gap-4 p-4">
+          <div className="grid grid-cols-2 gap-3">
+            <StatTile icon={<MapPin />} value={visites} label="Visites" tone="vert" />
+            <StatTile icon={<Calendar />} value={rdv} label="RDV" tone="orange" />
           </div>
-        </CardHeader>
-
-        <CardContent className="p-4 space-y-4">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-gray-700 mb-2">
-              Journées de prospection
-            </div>
-            <div className="text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-2">
-              {prospectionDaysLabel}
-            </div>
+          <div className="rounded-xl bg-[#F5F7FA] px-3 py-2">
+            <p className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Journées de prospection</p>
+            <p className="mt-0.5 text-[12.5px] font-semibold text-slate-700">{getProspectionDaysLabel(list)}</p>
           </div>
-
-          <div className="space-y-3">
-            {["phoning", "mailing", "visite", "rdv"].map((type) => {
-              const arr = byType[type] || [];
-              if (arr.length === 0) return null;
-              return (
-                <div key={type} className="space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-gray-700">
-                    {getActionIcon(type)}
-                    <span>{getActionLabel(type)}</span>
-                    <Badge variant="outline" className="text-[10px] h-4">
-                      {arr.length}
-                    </Badge>
+          {list.length === 0 ? (
+            <EmptyState icon={<Calendar />} text="Aucune action planifiée" />
+          ) : (
+            <div className="space-y-3">
+              {["phoning", "mailing", "visite", "rdv"].map((type) => {
+                const arr = byType[type] || [];
+                if (arr.length === 0) return null;
+                const t = TEINTES[ACTION_TONS[type] ?? "ardoise"];
+                return (
+                  <div key={type} className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-[12px] font-extrabold text-slate-700">
+                      <span className="grid h-6 w-6 place-items-center rounded-md" style={{ background: t.fond, color: t.texte }}>{getActionIcon(type)}</span>
+                      <span>{getActionLabel(type)}</span>
+                      <span className="ml-auto text-[11px] font-extrabold tabular-nums text-slate-400">{arr.length}</span>
+                    </div>
+                    <ul className="space-y-0.5 pl-8">
+                      {arr.map((a) => (
+                        <li key={a.id}>
+                          <button type="button" onClick={() => openEstablishment(a.etablissement_id)}
+                            className="block w-full truncate text-left text-[12.5px] font-medium text-slate-500 hover:text-slate-900">
+                            {a.etablissement?.nom || "Établissement inconnu"}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  <ul className="space-y-1">
-                    {arr.map((a) => (
-                      <li
-                        key={a.id}
-                        className="text-xs text-gray-600 truncate cursor-pointer hover:text-blue-600 hover:font-medium transition-all.duration-150 pl-4"
-                        onClick={() =>
-                          openEstablishment(a.etablissement_id)
-                        }
-                      >
-                        {a.etablissement?.nom ||
-                          "Établissement inconnu"}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-
-          {list.length === 0 && (
-            <div className="text-center py-6">
-              <div className="text-gray-400 mb-2">📅</div>
-              <p className="text-xs text-gray-500">
-                Aucune action planifiée
-              </p>
+                );
+              })}
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     );
   };
 
   if (loadingUserView) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50/30">
-        <div className="text-center text-gray-600">
-          Chargement de la vue utilisateur...
-        </div>
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <p role="status" className="text-sm font-semibold text-slate-500">Chargement de la vue utilisateur…</p>
       </div>
     );
   }
@@ -825,278 +671,76 @@ const Dashboard = () => {
       : monthFacts.actionTarget === null
         ? "Pas d'objectif"
         : `${monthActionsDone} / ${monthFacts.actionTarget}`;
-  const monthCards: { label: string; value: string; icon: typeof Target; color: string }[] = [
-    { label: "Objectif CA", value: monthFacts?.objective ?? "…", icon: Target, color: "text-slate-700" },
-    { label: "CA planning", value: monthFacts?.planning ?? "…", icon: Calendar, color: "text-orange-600" },
-    { label: "Réel ERP", value: monthFacts?.actual ?? "…", icon: TrendingUp, color: "text-client" },
-    { label: "Actions réalisées / objectif", value: actionsValue, icon: Bell, color: "text-blue-600" },
+  const monthCards: { label: string; value: string; sublabel: string; icon: JSX.Element; tone: Ton }[] = [
+    { label: "Objectif CA", value: monthFacts?.objective ?? "…", sublabel: "objectif du mois", icon: <Target />, tone: "ardoise" },
+    { label: "CA planning", value: monthFacts?.planning ?? "…", sublabel: "estimation issue du planning", icon: <Calendar />, tone: "orange" },
+    { label: "Réel ERP", value: monthFacts?.actual ?? "…", sublabel: "connu après clôture du mois", icon: <TrendingUp />, tone: "vert" },
+    { label: "Actions réalisées", value: actionsValue, sublabel: "réalisées / objectif du mois", icon: <Bell />, tone: "bleu" },
   ];
 
+  const sectionPeriod = (
+    <PeriodNav dark label={getRangeLabel()} onPrevious={() => setPeriodOffset((o) => o - 1)} onNext={() => setPeriodOffset((o) => o + 1)}
+      onToday={() => setPeriodOffset(0)} isCurrent={periodOffset === 0} previousLabel="Semaine précédente" nextLabel="Semaine suivante" />
+  );
+  const summaryPeriod = (
+    <PeriodNav dark label={`Semaine ${weekMeta["0"].weekNumber}`} detail={weekMeta["0"].isCurrentWeek ? "semaine en cours au centre" : "semaine centrale"}
+      onPrevious={() => setSummaryOffset((o) => o - 1)} onNext={() => setSummaryOffset((o) => o + 1)}
+      onToday={() => setSummaryOffset(0)} isCurrent={summaryOffset === 0} previousLabel="Semaine précédente" nextLabel="Semaine suivante" />
+  );
+
   return (
-    <div className="min-h-screen bg-gradient-to-br.from-gray-50 to-blue-50/30 p-6 space-y-8">
-      {/* HEADER */}
-      <div className="flex flex-col gap-2 mb-2">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-[#840404]/10 rounded-lg">
-            <LayoutDashboard className="h-6 w-6 text-[#840404]" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Tableau de Bord
-            </h1>
-            <p className="text-slate-600">
-              Vue d&apos;ensemble de l&apos;activité commerciale
-            </p>
-          </div>
-        </div>
-      </div>
+    <div className="mx-auto w-full max-w-[1600px] space-y-6">
+      <PageHeader icon={<LayoutDashboard />} title="Tableau de bord" subtitle="Vue d’ensemble de l’activité commerciale" />
 
       <section className="space-y-3" aria-label="Mois en cours">
-        <h2 className="text-sm font-semibold capitalize text-slate-700">Mois en cours · {monthLabel}</h2>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <h2 className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-400">Mois en cours · <span className="capitalize">{monthLabel}</span></h2>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {monthCards.map((item) => (
-            <Card key={item.label}>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">{item.label}</CardTitle>
-                <item.icon className={`h-4 w-4 ${item.color}`} />
-              </CardHeader>
-              <CardContent>
-                <div className={`text-2xl font-bold tabular-nums ${item.color}`}>{item.value}</div>
-              </CardContent>
-            </Card>
+            <KpiCard key={item.label} label={item.label} value={item.value} sublabel={item.sublabel} icon={item.icon} tone={item.tone} />
           ))}
         </div>
       </section>
 
-      {/* STATS FULL WIDTH */}
-      <DashboardStats
-        prospects={stats.prospects}
-        clients={stats.clients}
-        anciensClients={stats.anciensClients}
-      />
+      <DashboardStats prospects={stats.prospects} clients={stats.clients} anciensClients={stats.anciensClients} />
 
-      {/* SECTION 1 : SUIVI OPÉRATIONNEL */}
-      <section className="space-y-4">
-        <Card className="border border-gray-200 shadow-sm">
-          <CardHeader className="pb-3 bg-white border-b border-gray-100 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-white shadow-sm border border-gray-200">
-                  <Calendar className="h-5 w-5 text-blue-600" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-semibold text-gray-900">
-                    Suivi opérationnel
-                  </h2>
-                  <p className="text-xs text-gray-500">
-                    Actions à venir, rappels et suggestions globales
-                  </p>
-                </div>
+      <SectionPanel icon={<Calendar />} title="Suivi opérationnel" subtitle="Actions à venir, rappels et suggestions" actions={sectionPeriod}>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <SectionPanel light icon={<Calendar />} title="Actions à venir" actions={upcomingActions.length > 0 ? <CountPill tone="bleu">{upcomingActions.length}</CountPill> : undefined}>
+            {upcomingActions.length === 0 ? (
+              <EmptyState icon={<Calendar />} text="Aucune action planifiée sur cette période" />
+            ) : (
+              <div className="max-h-96 space-y-2 overflow-y-auto pr-1">{upcomingActions.map((action) => renderActionItem(action, false))}</div>
+            )}
+          </SectionPanel>
+
+          <SectionPanel light icon={<Bell />} title="Rappels" actions={reminders.length > 0 ? <CountPill tone="orange">{reminders.length}</CountPill> : undefined}>
+            {reminders.length === 0 ? (
+              <EmptyState icon={<Bell />} text="Aucun rappel sur cette période" />
+            ) : (
+              <div className="max-h-96 space-y-2 overflow-y-auto pr-1">{reminders.map((action) => renderActionItem(action, true))}</div>
+            )}
+          </SectionPanel>
+
+          <SectionPanel light icon={<Lightbulb />} title="Suggestions"
+            actions={<>{activeSuggestionsCount > 0 ? <CountPill tone="orange">{activeSuggestionsCount}</CountPill> : null}<SuggestionForm onSuccess={refreshAll} /></>}>
+            {suggestions.length === 0 ? (
+              <EmptyState icon={<Lightbulb />} text="Aucune suggestion pour le moment" />
+            ) : (
+              <div className="max-h-96 space-y-3 overflow-y-auto pr-1">
+                {suggestions.map((s) => <SuggestionCard key={s.id} suggestion={s} onUpdate={refreshAll} />)}
               </div>
+            )}
+          </SectionPanel>
+        </div>
+      </SectionPanel>
 
-              {/* Période (pour actions/rappels) */}
-              <div className="flex items-center gap-2">
-                <div className="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-2 py-1 text-xs text-gray-600">
-                  <button
-                    type="button"
-                    onClick={() => setPeriodOffset((o) => o - 1)}
-                    className="p-1 rounded-full hover:bg-white"
-                  >
-                    <ChevronLeft className="h-3 w-3" />
-                  </button>
-                  <span className="mx-2 font-medium">
-                    {getRangeLabel()}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setPeriodOffset((o) => o + 1)}
-                    className="p-1 rounded-full hover:bg-white"
-                  >
-                    <ChevronRight className="h-3 w-3" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </CardHeader>
-
-          <CardContent className="pt-4">
-            <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-              {/* Actions à venir */}
-              <Card className="border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200">
-                <CardHeader className="pb-3 bg-gradient-to-r from-blue-50 to-white border-b border-gray-100">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="flex items-center gap-3 text-base font-semibold text-gray-900">
-                      <div className="p-2 rounded-lg bg-blue-100">
-                        <Calendar className="h-5 w-5 text-blue-600" />
-                      </div>
-                      <span>Actions à venir</span>
-                    </CardTitle>
-                    {upcomingActions.length > 0 && (
-                      <Badge className="bg-blue-600 text-white hover:bg-blue-700">
-                        {upcomingActions.length}
-                      </Badge>
-                    )}
-                  </div>
-                </CardHeader>
-                <CardContent className="p-4">
-                  {upcomingActions.length === 0 ? (
-                    <div className="text-center py-8">
-                      <div className="text-gray-400 mb-2">📅</div>
-                      <p className="text-sm text-gray-500">
-                        Aucune action planifiée sur cette période
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3 max-h-96 overflow-y-auto pr-2">
-                      {upcomingActions.map((action) =>
-                        renderActionRow(action)
-                      )}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Rappels */}
-              <Card className="border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200">
-                <CardHeader className="pb-3 bg-gradient-to-r from-orange-50 to.white border-b border-gray-100">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="flex items-center gap-3 text-base font-semibold text-gray-900">
-                      <div className="p-2 rounded-lg bg-orange-100">
-                        <Bell className="h-5 w-5 text-orange-600" />
-                      </div>
-                      <span>Rappels</span>
-                    </CardTitle>
-                    {reminders.length > 0 && (
-                      <Badge className="bg-orange-600 text-white hover:bg-orange-700">
-                        {reminders.length}
-                      </Badge>
-                    )}
-                  </div>
-                </CardHeader>
-                <CardContent className="p-4">
-                  {reminders.length === 0 ? (
-                    <div className="text-center py-8">
-                      <div className="text-gray-400 mb-2">🔔</div>
-                      <p className="text-sm text-gray-500">
-                        Aucun rappel sur cette période
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3 max-h-96 overflow-y-auto pr-2">
-                      {reminders.map((action) =>
-                        renderReminderRow(action)
-                      )}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Suggestions (globales) */}
-              <Card className="border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200">
-                <CardHeader className="pb-3 bg-gradient-to-r from-amber-50 to-white border-b border-gray-100">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <CardTitle className="flex items-center gap-3 text-base font-semibold text-gray-900">
-                        <div className="p-2 rounded-lg bg-amber-100">
-                          <Lightbulb className="h-5 w-5 text-amber-600" />
-                        </div>
-                        <span>Suggestions</span>
-                      </CardTitle>
-                      {activeSuggestionsCount > 0 && (
-                        <Badge className="bg-amber-600 text-white hover:bg-amber-700">
-                          {activeSuggestionsCount}
-                        </Badge>
-                      )}
-                    </div>
-                    <SuggestionForm onSuccess={refreshAll} />
-                  </div>
-                </CardHeader>
-                <CardContent className="p-4">
-                  {suggestions.length === 0 ? (
-                    <div className="text-center py-8">
-                      <div className="text-gray-400 mb-2">💡</div>
-                      <p className="text-sm text-gray-500 mb-4">
-                        Aucune suggestion pour le moment
-                      </p>
-                      {/* ✅ c’est cette ligne qui cassait, corrigée */}
-                      <SuggestionForm onSuccess={refreshAll} />
-                    </div>
-                  ) : (
-                    <div className="space-y-3 max-h-96 overflow-y-auto pr-2">
-                      {suggestions.map((s) => (
-                        <SuggestionCard
-                          key={s.id}
-                          suggestion={s}
-                          onUpdate={refreshAll}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* SECTION 2 : SYNTHÈSE D'ACTIVITÉ */}
-      <section className="space-y-4">
-        <Card className="border border-gray-200 shadow-sm">
-          <CardHeader className="pb-3 bg-white border-b border-gray-100 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-white shadow-sm border border-gray-200">
-                  <TrendingUp className="h-5 w-5 text-green-600" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-semibold text-gray-900">
-                    Synthèse d&apos;activité
-                  </h2>
-                  <p className="text-xs text-gray-500">
-                    Vue hebdomadaire des actions de prospection
-                  </p>
-                </div>
-              </div>
-
-              {/* Navigation semaines pour la synthèse */}
-              <div className="flex items-center gap-2">
-                <div className="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-2 py-1 text-xs text-gray-600">
-                  <button
-                    type="button"
-                    onClick={() => setSummaryOffset((o) => o - 1)}
-                    className="p-1 rounded-full hover:bg-white"
-                  >
-                    <ChevronLeft className="h-3 w-3" />
-                  </button>
-                  <span className="mx-2 font-medium">
-                    Semaine centrale&nbsp;:{" "}
-                    {`Semaine ${weekMeta["0"].weekNumber}${
-                      weekMeta["0"].isCurrentWeek
-                        ? " – Semaine en cours"
-                        : ""
-                    }`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSummaryOffset((o) => o + 1)}
-                    className="p-1 rounded-full hover:bg.white"
-                  >
-                    <ChevronRight className="h-3 w-3" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </CardHeader>
-
-          <CardContent className="pt-4">
-            <div className="grid gap-6 lg:grid-cols-3">
-              {renderWeeklyColumn("-1", "Semaine dernière")}
-              {renderWeeklyColumn("0", "Semaine en cours")}
-              {renderWeeklyColumn("1", "Semaine prochaine")}
-            </div>
-          </CardContent>
-        </Card>
-      </section>
+      <SectionPanel icon={<TrendingUp />} title="Synthèse d’activité" subtitle="Actions de prospection, semaine par semaine" actions={summaryPeriod}>
+        <div className="grid gap-4 lg:grid-cols-3">
+          {renderWeeklyColumn("-1", "Semaine précédente")}
+          {renderWeeklyColumn("0", "Semaine centrale")}
+          {renderWeeklyColumn("1", "Semaine suivante")}
+        </div>
+      </SectionPanel>
 
       <EstablishmentSheet
         establishmentId={selectedEstablishmentId}

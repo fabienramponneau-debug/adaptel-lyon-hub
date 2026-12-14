@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
+import { SectionPanel } from "@/components/premium";
+import { Building2, Coins, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useUserView } from "@/contexts/UserViewContext";
 import { portfolioCommercialId, readPortfolioPages } from "@/lib/portfolio";
@@ -23,7 +25,7 @@ interface FinanceDetails {
   estimatePeriod?: string;
   commissionEstimateInputs?: CommissionEstimateInput[];
 }
-const SERIES = { objective: "#263449", planning: "#b45309", actual: "#047857" };
+const SERIES = { objective: "#94A3B8", planning: "#F0A24B", actual: "#2E7D52" };
 export const MONTHS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 const currency = (value: number) => value.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 const emptyRows = (): MonthSummary[] => MONTHS.map((_, index) => ({ objectiveRows: 0, forecastRows: 0, planningRows: 0, hoursRows: 0, comparisonRows: 0, commissionRows: 0, previousRows: 0, month: index + 1, objectiveCa: 0, objectiveMargin: 0, forecastCa: 0, forecastMargin: 0, planningEstimateCa: 0, planningEstimateMargin: 0, actualCa: 0, actualMargin: 0, marginBeforeCet: 0, marginAfterCet: 0, afterCetRows: 0, hoursBilled: 0, previousYearCa: 0, prime: 0, clients: new Set<string>(), marginReferences: new Set<string>(), confirmed: false, actualRows: 0, confirmedRows: 0 }));
@@ -228,7 +230,7 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
   }), { revenue: 0, before: 0, after: 0, hours: 0, lines: 0 });
 
   if (!validYear) return <p role="status" className="text-sm text-slate-600">Saisissez une année comprise entre 2020 et 2100.</p>;
-  if (loadState === "loading") return <p role="status" className="rounded-xl border bg-white p-4 text-sm text-slate-600">Chargement des données financières…</p>;
+  if (loadState === "loading") return <p role="status" className="rounded-2xl border border-slate-200/80 bg-white p-5 text-sm font-semibold text-slate-500">Chargement des données financières…</p>;
   if (loadState === "error") return <Card><CardContent className="space-y-3 p-5">
     <p role="alert">Impossible de charger le pilotage financier.</p>
     <Button variant="outline" onClick={() => void load()}>Réessayer</Button>
@@ -236,22 +238,19 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
 
   return (
     <section className="space-y-5">
-      {tab !== "commissions" && <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold text-slate-700">{scope}</h2>
-        {month && visible[0] && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{periodStatus(visible[0])}</span>}
+      {tab !== "commissions" && <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-400">{scope}</h2>
+        {month && visible[0] && <span className="rounded-full bg-[#E8EDF2] px-3 py-1 text-[11.5px] font-extrabold text-slate-700">{periodStatus(visible[0])}</span>}
       </div>}
       {tab === "summary" && <>
-        {showErp && <Card><CardContent className="p-5">
-          <h2 className="text-lg font-semibold">Global ERP agence</h2>
-          <p className="mb-4 mt-1 text-sm text-slate-600">Tous les établissements, y compris les lignes sans liaison CRM ou sans commercial.</p>
+        {showErp && <SectionPanel icon={<Building2 />} title="Global ERP agence" subtitle="Tous les établissements, y compris les lignes sans liaison CRM ou sans commercial.">
           {erp.length ? <FinanceMetrics items={[
             ["CA HT", currency(erpTotal.revenue)], ["Marge avant CET", currency(erpTotal.before)],
             ["Marge après CET", currency(erpTotal.after)], ["Heures facturées", hours(erpTotal.hours)],
             ["Lignes ERP", String(erpTotal.lines)],
-          ]} /> : <p className="text-sm text-slate-600">Aucun total ERP agence reçu sur cette période.</p>}
-        </CardContent></Card>}
-        <Card><CardContent className="space-y-4 p-5">
-          <h2 className="text-lg font-semibold">Chiffre d’affaires et objectifs</h2>
+          ]} /> : <p className="text-sm text-slate-500">Aucun total ERP agence reçu sur cette période.</p>}
+        </SectionPanel>}
+        <SectionPanel icon={<Target />} title="Chiffre d’affaires et objectifs" subtitle="Objectif, planning et réalisé confirmé sur la période choisie.">
           <FinanceMetrics items={[
             ["Objectif de CA", money(target, sum("objectiveRows"))],
             ["CA planning", plan(sum("planningEstimateCa"), sum("planningRows"))],
@@ -263,30 +262,35 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
             ["Écart à N−1", confirmed && sum("previousRows") ? currency(actual - previous) : "—"],
           ]} />
           {!month && chartData.some((row) => row.objectif !== null || row.planning !== null || row.reel !== null) && <>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">Comparatif du chiffre d’affaires</h3>
-              <div className="flex gap-1 rounded-lg bg-slate-100 p-1" aria-label="Mode du graphique">
-                <Button size="sm" variant={chartMode === "month" ? "default" : "ghost"} aria-pressed={chartMode === "month"} onClick={() => setChartMode("month")}>Par mois</Button>
-                <Button size="sm" variant={chartMode === "total" ? "default" : "ghost"} aria-pressed={chartMode === "total"} onClick={() => setChartMode("total")}>Cumul annuel</Button>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+              <div>
+                <h3 className="text-[13.5px] font-black text-slate-800">Comparatif du chiffre d’affaires</h3>
+                <p className="text-[12px] font-medium text-slate-400">{chartMode === "total" ? "Cumul depuis janvier : chaque mois additionne les mois précédents." : "Montant de chaque mois."}</p>
+              </div>
+              <div className="inline-flex gap-1 rounded-[11px] bg-[#E8EDF2] p-1" role="group" aria-label="Mode du graphique">
+                {([["month", "Par mois"], ["total", "Cumul annuel"]] as const).map(([value, label]) => (
+                  <button key={value} type="button" aria-pressed={chartMode === value} onClick={() => setChartMode(value)}
+                    className={`rounded-lg px-3.5 py-1.5 text-[12.5px] font-extrabold transition ${chartMode === value ? "bg-[#1F2937] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}>{label}</button>
+                ))}
               </div>
             </div>
-            <div className="h-64 min-w-0" aria-label="Comparatif du chiffre d’affaires">
+            <div className="h-72 min-w-0" aria-label="Comparatif du chiffre d’affaires">
               <ResponsiveContainer width="100%" height="100%">{chartMode === "total" ? <LineChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" /><YAxis tickFormatter={axisCurrency} />
-                <Tooltip formatter={(value) => currency(Number(value))} /><Legend />
-                <Line dataKey="objectif" name="Objectif" stroke={SERIES.objective} strokeWidth={2} connectNulls />
-                <Line dataKey="planning" name="Planning" stroke={SERIES.planning} strokeWidth={2} connectNulls />
-                <Line dataKey="reel" name="Réalisé confirmé" stroke={SERIES.actual} strokeWidth={2} connectNulls />
+                <CartesianGrid stroke="#EEF2F6" vertical={false} /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#94A3B8", fontSize: 12, fontWeight: 600 }} /><YAxis tickFormatter={axisCurrency} axisLine={false} tickLine={false} tick={{ fill: "#94A3B8", fontSize: 12 }} width={56} />
+                <Tooltip formatter={(value) => currency(Number(value))} contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(148,163,184,0.12)" }} /><Legend iconType="circle" wrapperStyle={{ fontSize: 12, fontWeight: 700 }} />
+                <Line dataKey="objectif" name="Objectif" stroke={SERIES.objective} strokeWidth={2.5} strokeDasharray="5 4" dot={false} connectNulls />
+                <Line dataKey="planning" name="Planning" stroke={SERIES.planning} strokeWidth={2.5} dot={{ r: 3 }} connectNulls />
+                <Line dataKey="reel" name="Réalisé confirmé" stroke={SERIES.actual} strokeWidth={3} dot={{ r: 3.5 }} connectNulls />
               </LineChart> : <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" /><YAxis tickFormatter={axisCurrency} />
-                <Tooltip formatter={(value) => currency(Number(value))} /><Legend />
-                <Bar dataKey="objectif" name="Objectif" fill={SERIES.objective} />
-                <Bar dataKey="planning" name="Planning" fill={SERIES.planning} />
-                <Bar dataKey="reel" name="Réalisé confirmé" fill={SERIES.actual} />
+                <CartesianGrid stroke="#EEF2F6" vertical={false} /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#94A3B8", fontSize: 12, fontWeight: 600 }} /><YAxis tickFormatter={axisCurrency} axisLine={false} tickLine={false} tick={{ fill: "#94A3B8", fontSize: 12 }} width={56} />
+                <Tooltip formatter={(value) => currency(Number(value))} contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(148,163,184,0.12)" }} /><Legend iconType="circle" wrapperStyle={{ fontSize: 12, fontWeight: 700 }} />
+                <Bar dataKey="objectif" name="Objectif" fill={SERIES.objective} radius={[6, 6, 0, 0]} maxBarSize={22} />
+                <Bar dataKey="planning" name="Planning" fill={SERIES.planning} radius={[6, 6, 0, 0]} maxBarSize={22} />
+                <Bar dataKey="reel" name="Réalisé confirmé" fill={SERIES.actual} radius={[6, 6, 0, 0]} maxBarSize={22} />
               </BarChart>}</ResponsiveContainer>
             </div>
           </>}
-        </CardContent></Card>
+        </SectionPanel>
       </>}
       {showErp && (tab === "summary" || tab === "actual" || tab === "forecast") && <FinanceTable
         title="Portefeuille Agence"
@@ -313,15 +317,12 @@ export function FinancialReportingSection({ year, month, tab, revision }: { year
       </>}
       {tab === "activity" && <ActivityOverview activity={activity} year={year} month={month} />}
       {tab === "commissions" && <>
-        <Card><CardContent className="space-y-4 p-5">
-          <div>
-            <h2 className="text-lg font-semibold">{showErp ? "Primes des commerciaux" : isAdmin ? `Primes · ${selectedUserLabel}` : "Mes primes"}</h2>
-            <p className="mt-1 text-sm text-slate-600">Les primes confirmées sont figées sur la marge avant CET et rattachées à leur bénéficiaire.</p>
-          </div>
+        <SectionPanel icon={<Coins />} title={showErp ? "Primes des commerciaux" : isAdmin ? `Primes · ${selectedUserLabel}` : "Mes primes"}
+          subtitle="Les primes confirmées sont figées sur la marge avant CET et rattachées à leur bénéficiaire.">
           <FinanceMetrics items={[["Primes confirmées", money(sum("prime"), sum("commissionRows"))],
             ...(showEstimate ? [["Estimation indicative", estimable.length ? currency(estimable.reduce((total, item) => total + (item.amount ?? 0), 0)) : "Non estimable"]] as [string, string][] : [])]} />
-          {showEstimate && <p className="text-sm text-slate-600">Mois en cours. Le montant dépend du CA planning, de la dernière marge confirmée et du barème applicable.</p>}
-        </CardContent></Card>
+          {showEstimate && <p className="text-sm text-slate-500">Mois en cours. Le montant dépend du CA planning, de la dernière marge confirmée et du barème applicable.</p>}
+        </SectionPanel>
         {showEstimate && estimated.length > 0 && <FinanceTable title="Estimation indicative par client"
           headings={["Client", "Dernier mois confirmé", "CA planning", "Estimation indicative"]}
           rows={estimated.map((item) => [item.clientName, item.lastConfirmedPeriod ?? "—", planningLabel(item.planningRevenue, currency),
@@ -363,16 +364,16 @@ function CommissionMonthTable({ rows, year, emphasize, total, details, detailsEr
 }) {
   const detailHeadings = ["Client", ...(showCommercial ? ["Commercial"] : []), "CA", "Marge avant CET", "Taux", "Prime"];
   return <Card className="overflow-hidden">
-    <div className="bg-slate-800 px-4 py-3 text-white">
-      <h2 className="text-sm font-semibold">Primes confirmées par mois</h2>
+    <div className="bg-[#1F2937] px-4 py-3 text-white">
+      <h2 className="text-[14px] font-black tracking-[-0.01em]">Primes confirmées par mois</h2>
     </div>
     <CardContent className="p-0">
       <div className="overflow-x-auto">
         <table className="w-full min-w-max text-sm">
-          <thead className="bg-slate-50 text-slate-700">
+          <thead className={THEAD}>
             <tr>
-              <th scope="col" className="px-3 py-2 text-left">Mois</th>
-              <th scope="col" className="px-3 py-2 text-right">Montant</th>
+              <th scope="col" className="px-4 py-2.5 text-left">Mois</th>
+              <th scope="col" className="px-4 py-2.5 text-right">Montant</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -385,13 +386,13 @@ function CommissionMonthTable({ rows, year, emphasize, total, details, detailsEr
               const revenueTotal = lines.reduce((sum, line) => sum + Number(line.chiffre_affaires), 0);
               const marginTotal = lines.reduce((sum, line) => sum + Number(line.marge), 0);
               return <Fragment key={period}>
-                <tr className={label === emphasize ? "bg-blue-50" : "even:bg-slate-50"}>
-                  <th scope="row" className="px-3 py-2 text-left font-medium">
-                    <button type="button" className="text-left text-[#840404] hover:underline" aria-expanded={open} onClick={() => onToggle(period)}>
+                <tr className={label === emphasize ? "bg-[#E4F1FA]/60" : "even:bg-[#F8FAFC] hover:bg-slate-50"}>
+                  <th scope="row" className="px-4 py-2.5 text-left font-medium">
+                    <button type="button" className="text-left font-bold text-slate-800 underline-offset-4 hover:underline" aria-expanded={open} onClick={() => onToggle(period)}>
                       {label}
                     </button>
                   </th>
-                  <td className="px-3 py-2 text-right tabular-nums">{currency(row.prime)}</td>
+                  <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-slate-800">{currency(row.prime)}</td>
                 </tr>
                 {open && <tr>
                   <td colSpan={2} className="bg-slate-50 px-3 py-3">
@@ -427,9 +428,9 @@ function CommissionMonthTable({ rows, year, emphasize, total, details, detailsEr
                 </tr>}
               </Fragment>;
             })}
-            <tr className="border-t bg-slate-50 font-semibold">
-              <th scope="row" className="px-3 py-2 text-left">Total</th>
-              <td className="px-3 py-2 text-right tabular-nums">{total}</td>
+            <tr className="border-t-2 border-slate-200 bg-[#F5F7FA] font-black text-slate-800">
+              <th scope="row" className="px-4 py-2.5 text-left">Total</th>
+              <td className="px-4 py-2.5 text-right tabular-nums">{total}</td>
             </tr>
           </tbody>
         </table>
@@ -438,29 +439,33 @@ function CommissionMonthTable({ rows, year, emphasize, total, details, detailsEr
   </Card>;
 }
 
+const THEAD = "bg-[#F5F7FA] text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500";
+const TOOLTIP_STYLE = { borderRadius: 12, border: "1px solid #E5E7EB", boxShadow: "0 10px 24px -12px rgba(15,23,42,0.25)", fontSize: 12.5, fontWeight: 600 };
+
+/** Indicateurs chiffrés : tuiles blanches, libellé discret, valeur forte (langage de l'App). */
 function FinanceMetrics({ items }: { items: [string, string][] }) {
   const columns = items.length === 5 ? "xl:grid-cols-5" : "xl:grid-cols-4";
-  return <dl className={`grid grid-cols-2 items-stretch gap-2.5 ${columns}`}>
-    {items.map(([label, value]) => <div key={label} className="flex h-full min-h-[5.75rem] min-w-0 flex-col rounded-xl border border-slate-200 bg-white px-3 py-3">
-      <dt className="line-clamp-2 min-h-10 text-xs font-medium leading-5 text-slate-600">{label}</dt>
-      <dd className="mt-auto pt-2 text-lg font-semibold tabular-nums leading-6 text-slate-950">{value}</dd>
+  return <dl className={`grid grid-cols-2 items-stretch gap-3 ${columns}`}>
+    {items.map(([label, value]) => <div key={label} className="relative flex h-full min-h-[6rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <dt className="line-clamp-2 min-h-8 text-[10.5px] font-extrabold uppercase leading-4 tracking-[0.08em] text-slate-400">{label}</dt>
+      <dd className={`mt-auto pt-2 text-[21px] font-black leading-6 tracking-[-0.02em] tabular-nums ${value === "—" ? "text-slate-300" : "text-slate-800"}`}>{value}</dd>
     </div>)}
   </dl>;
 }
 
 function FinanceTable({ title, headings, rows, description }: { title: string; headings: string[]; rows: string[][]; description?: string }) {
   return <Card className="overflow-hidden">
-    <div className="bg-slate-800 px-4 py-3 text-white">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      {description && <p className="mt-1 text-xs text-slate-200">{description}</p>}
+    <div className="bg-[#1F2937] px-4 py-3 text-white">
+      <h2 className="text-[14px] font-black tracking-[-0.01em]">{title}</h2>
+      {description && <p className="mt-0.5 text-[12px] font-medium text-white/60">{description}</p>}
     </div>
     <CardContent className="p-0">
     <div className="overflow-x-auto">
       <table className="w-full min-w-max text-sm">
-        <thead className="bg-slate-50 text-slate-700"><tr>{headings.map((label, index) => <th key={label} scope="col" className={index === 0 ? "px-3 py-2 text-left" : "px-3 py-2 text-right"}>{label}</th>)}</tr></thead>
-        <tbody className="divide-y">{rows.map(([label, ...cells], index) => <tr key={`${label}-${index}`} className="even:bg-slate-50">
-          <th scope="row" className="px-3 py-2 text-left font-medium">{label}</th>
-          {cells.map((value, index) => <td className="px-3 py-2 text-right tabular-nums" key={headings[index + 1]}>{value}</td>)}
+        <thead className={THEAD}><tr>{headings.map((label, index) => <th key={label} scope="col" className={index === 0 ? "px-4 py-2.5 text-left" : "px-4 py-2.5 text-right"}>{label}</th>)}</tr></thead>
+        <tbody className="divide-y divide-slate-100">{rows.map(([label, ...cells], index) => <tr key={`${label}-${index}`} className="transition-colors even:bg-[#F8FAFC] hover:bg-slate-50">
+          <th scope="row" className="px-4 py-2.5 text-left font-bold text-slate-800">{label}</th>
+          {cells.map((value, index) => <td className={`px-4 py-2.5 text-right tabular-nums ${value === "—" ? "text-slate-300" : "font-medium text-slate-700"}`} key={headings[index + 1]}>{value}</td>)}
         </tr>)}</tbody>
       </table>
     </div>
@@ -489,13 +494,13 @@ function ActivityOverview({ activity, year, month }: { activity: ActivityItem[];
   });
   return <section className="space-y-4">
     <FinanceMetrics items={totals} />
-    {!month && monthly.some((period) => period.done || period.target !== null) && <Card><CardContent className="space-y-3 p-4">
-      <h2 className="text-sm font-semibold">Actions par mois</h2>
-      <div className="h-56 min-w-0"><ResponsiveContainer width="100%" height="100%"><BarChart data={monthly}>
-        <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" /><YAxis allowDecimals={false} />
-        <Tooltip /><Legend /><Bar dataKey="target" name="Objectifs" fill={SERIES.objective} /><Bar dataKey="done" name="Actions réalisées" fill={SERIES.actual} />
+    {!month && monthly.some((period) => period.done || period.target !== null) && <SectionPanel icon={<Target />} title="Actions par mois" subtitle="Actions réalisées face aux objectifs.">
+      <div className="h-60 min-w-0"><ResponsiveContainer width="100%" height="100%"><BarChart data={monthly}>
+        <CartesianGrid stroke="#EEF2F6" vertical={false} /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#94A3B8", fontSize: 12, fontWeight: 600 }} /><YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: "#94A3B8", fontSize: 12 }} width={36} />
+        <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(148,163,184,0.12)" }} /><Legend iconType="circle" wrapperStyle={{ fontSize: 12, fontWeight: 700 }} />
+        <Bar dataKey="target" name="Objectifs" fill={SERIES.objective} radius={[6, 6, 0, 0]} maxBarSize={22} /><Bar dataKey="done" name="Actions réalisées" fill={SERIES.actual} radius={[6, 6, 0, 0]} maxBarSize={22} />
       </BarChart></ResponsiveContainer></div>
-    </CardContent></Card>}
+    </SectionPanel>}
     <FinanceTable title="Actions réalisées et objectifs" headings={["Période", ...kinds.map((kind) => ACTIONS[kind])]}
       description="Chaque cellule indique les actions réalisées et l’objectif quand il est renseigné."
       rows={periods.map((period) => [period.label, ...items(period.month).map((value) => value?.target != null ? `${value.done} / ${value.target}` : `${value?.done ?? 0} / —`)])} />

@@ -1,5 +1,6 @@
 // src/pages/Map.tsx
 
+import { PageHeader } from "@/components/premium";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -348,22 +349,7 @@ const MapPage = () => {
 
   return (
     <div className="space-y-6 flex flex-col h-[calc(100vh-100px)]">
-      {/* Header */}
-      <div className="flex flex-col gap-2 mb-2">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-[#840404]/10 rounded-lg">
-            <MapIcon className="h-6 w-6 text-[#840404]" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Carte des Établissements
-            </h1>
-            <p className="text-slate-600 text-sm">
-              Visualisation géographique avec filtres, recherche et prospection rapide.
-            </p>
-          </div>
-        </div>
-      </div>
+      <PageHeader icon={<MapIcon />} title="Carte des établissements" subtitle="Visualisation géographique, filtres, recherche et prospection rapide" />
 
       {/* Filtres & recherche */}
       <Card className="border border-slate-200 shadow-sm p-4">

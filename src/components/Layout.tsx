@@ -68,10 +68,10 @@ export const Layout = ({ children }: LayoutProps) => {
 
     return (
       <div className="flex items-center gap-2 lg:mr-4 lg:border-r lg:pr-4">
-        <span className="text-xs font-medium text-slate-500">Vue :</span>
+        <span className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Vue</span>
         <select
           aria-label="Périmètre commercial"
-          className="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm"
+          className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] focus:outline-none focus:ring-2 focus:ring-slate-300"
           value={selectedUserId || "tous"}
           onChange={(e) => setSelectedUserId(e.target.value)}
         >
@@ -89,30 +89,31 @@ export const Layout = ({ children }: LayoutProps) => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50">
+    <div className="min-h-screen flex flex-col bg-[#F7F9FC]">
       {/* Header FIXÉ : utilise 'fixed' et z-50 pour rester visible */}
-      <header className="fixed top-0 left-0 right-0 z-50 h-16 bg-white border-b border-slate-200 shadow-sm">
+      <header className="fixed top-0 left-0 right-0 z-50 h-16 border-b border-slate-200/80 bg-white/90 backdrop-blur-md shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <div className="w-full h-full px-6 lg:px-8 flex items-center justify-between">
 
           {/* Logo */}
           <Link to="/" className="flex items-center gap-3">
             <img src="/logo-adaptel.png" alt="ADAPTEL" className="h-9 w-auto" />
-            <span className="font-bold text-lg text-slate-900">
-              ADAPTEL CRM
+            <span className="flex flex-col leading-none">
+              <span className="text-[15px] font-black tracking-tight text-slate-800">ADAPTEL LYON</span>
+              <span className="mt-1 text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-[#840404]">CRM</span>
             </span>
           </Link>
 
           {/* Navigation centrale allégée */}
-          <nav className="hidden lg:flex items-center gap-3">
+          <nav aria-label="Navigation principale" className="hidden lg:flex items-center gap-1 rounded-xl bg-[#E8EDF2] p-1">
             {navItems.map((item) => (
               <NavLink
                 key={item.path}
                 to={item.path}
                 end={item.path === "/"}
                 className={cn(
-                  "px-3 py-2 rounded-md text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                  "whitespace-nowrap rounded-lg px-3.5 py-1.5 text-[13px] font-bold text-slate-600 transition-colors hover:bg-white/70 hover:text-slate-900"
                 )}
-                activeClassName="bg-[#840404]/10 text-[#840404] font-semibold"
+                activeClassName="!bg-[#1F2937] !text-white shadow-sm"
               >
                 {item.label}
               </NavLink>
@@ -128,12 +129,12 @@ export const Layout = ({ children }: LayoutProps) => {
                 <button className="flex items-center gap-2 rounded-lg p-1.5 hover:bg-slate-100">
                   
                   {/* AFFICHAGE NOM/PRENOM DE L'UTILISATEUR CONNECTÉ */}
-                  <span className="hidden sm:inline text-sm font-medium text-slate-800">
+                  <span className="hidden sm:inline text-[13px] font-bold text-slate-700">
                     {displayName}
                   </span>
 
                   <Avatar className="h-8 w-8">
-                    <AvatarFallback className="bg-[#840404] text-white">
+                    <AvatarFallback className="bg-[#1F2937] text-[13px] font-extrabold text-white">
                       {initial}
                     </AvatarFallback>
                   </Avatar>
@@ -165,7 +166,7 @@ export const Layout = ({ children }: LayoutProps) => {
       <div className="h-16 w-full" />
 
       {/* Contenu */}
-      <main className="flex-1 w-full px-6 lg:px-8 py-6">{children}</main>
+      <main className="flex-1 w-full px-6 lg:px-8 py-7">{children}</main>
     </div>
   );
 };

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PageHeader } from "@/components/premium";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -573,39 +574,11 @@ export default function Etablissements() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30 p-6 space-y-5">
-      {/* Header uniforme */}
-      <div className="flex flex-col gap-2 mb-6">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-[#840404]/10 rounded-lg">
-            <Briefcase className="h-6 w-6 text-[#840404]" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Portefeuille Clients & Prospects
-            </h1>
-            <p className="text-slate-600">
-              Gestion de la base d&apos;établissements
-            </p>
-          </div>
-        </div>
-      </div>
+    <div className="mx-auto w-full max-w-[1600px] space-y-5">
+      <PageHeader icon={<Briefcase />} title="Portefeuille" subtitle="Clients, prospects et anciens clients de la base CRM"
+        actions={<Button className="h-9 gap-2 rounded-lg bg-[#840404] font-bold hover:bg-[#6f0303]" onClick={openNewSheet}><Plus className="h-4 w-4" />Nouvel établissement</Button>} />
 
-      {/* Boutons d'action */}
-      <div className="flex justify-between items-center mb-4">
-        <div className="flex items-center gap-2">
-          <Button
-            className="gap-2 bg-blue-600 hover:bg-blue-700 shadow-sm h-9"
-            onClick={openNewSheet}
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nouvel établissement</span>
-          </Button>
-          {/* SUPPRESSION du bouton Exporter */}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-2 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between">
         {commercialId && <div
           className="flex gap-1"
           role="group"
@@ -617,8 +590,8 @@ export default function Etablissements() {
             variant={portfolioView === "mine" ? "default" : "ghost"}
             className={
               portfolioView === "mine"
-                ? "bg-[#840404] hover:bg-[#6f0303]"
-                : "text-gray-700"
+                ? "rounded-lg bg-[#1F2937] font-bold hover:bg-[#111827]"
+                : "rounded-lg font-semibold text-slate-600"
             }
             onClick={() => setPortfolioView("mine")}
           >
@@ -631,8 +604,8 @@ export default function Etablissements() {
             variant={portfolioView === "history" ? "default" : "ghost"}
             className={
               portfolioView === "history"
-                ? "bg-[#840404] hover:bg-[#6f0303]"
-                : "text-gray-700"
+                ? "rounded-lg bg-[#1F2937] font-bold hover:bg-[#111827]"
+                : "rounded-lg font-semibold text-slate-600"
             }
             onClick={() => setPortfolioView("history")}
           >
@@ -640,7 +613,7 @@ export default function Etablissements() {
             Base historique
           </Button>
         </div>}
-        <p className="px-2 text-xs text-gray-600">
+        <p className="px-2 text-[12px] font-medium text-slate-500">
           {!commercialId
             ? "Tous les établissements, y compris ceux sans commercial attribué."
             : portfolioView === "mine"
@@ -662,16 +635,16 @@ export default function Etablissements() {
         <CardContent className="px-4 py-3 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-blue-100">
-                <Filter className="h-4 w-4 text-blue-600" />
+              <div className="grid h-8 w-8 place-items-center rounded-lg bg-[#E8EDF2]">
+                <Filter className="h-4 w-4 text-slate-700" />
               </div>
-              <span className="font-semibold text-gray-900 text-sm">
+              <span className="text-[13.5px] font-black text-slate-800">
                 Filtres & recherche
               </span>
               {activeFilters > 0 && (
                 <Badge
                   variant="secondary"
-                  className="bg-blue-100 text-blue-800 text-[11px]"
+                  className="bg-[#E8EDF2] text-[11px] font-extrabold text-slate-700"
                 >
                   {activeFilters} filtre
                   {activeFilters > 1 ? "s" : ""} actif
@@ -714,8 +687,8 @@ export default function Etablissements() {
                 variant={fStatut === "prospect" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "prospect"
-                    ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
-                    : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
+                    ? "bg-[#1F2937] hover:bg-[#111827] text-white border-[#1F2937] font-bold"
+                    : "bg-white border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 }`}
                 onClick={() => setFStatut("prospect")}
               >
@@ -727,8 +700,8 @@ export default function Etablissements() {
                 variant={fStatut === "client" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "client"
-                    ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
-                    : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
+                    ? "bg-[#1F2937] hover:bg-[#111827] text-white border-[#1F2937] font-bold"
+                    : "bg-white border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 }`}
                 onClick={() => setFStatut("client")}
               >
@@ -740,8 +713,8 @@ export default function Etablissements() {
                 variant={fStatut === "ancien_client" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "ancien_client"
-                    ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
-                    : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
+                    ? "bg-[#1F2937] hover:bg-[#111827] text-white border-[#1F2937] font-bold"
+                    : "bg-white border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 }`}
                 onClick={() => setFStatut("ancien_client")}
               >
@@ -753,8 +726,8 @@ export default function Etablissements() {
                 variant={fStatut === "archived" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "archived"
-                    ? "bg-red-600 hover:bg-red-700 text-white border-red-600"
-                    : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
+                    ? "bg-[#1F2937] hover:bg-[#111827] text-white border-[#1F2937] font-bold"
+                    : "bg-white border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 }`}
                 onClick={() => setFStatut("archived")}
               >
@@ -767,7 +740,7 @@ export default function Etablissements() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
             {/* Groupe */}
             <div>
-              <label className="text-[11px] font-medium text-gray-700 mb-1 block">
+              <label className="mb-1 block text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-400">
                 Groupe
               </label>
               <Select value={fGroupe} onValueChange={setFGroupe}>
@@ -787,7 +760,7 @@ export default function Etablissements() {
 
             {/* Secteur */}
             <div>
-              <label className="text-[11px] font-medium text-gray-700 mb-1 block">
+              <label className="mb-1 block text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-400">
                 Secteur
               </label>
               <Select value={fSecteur} onValueChange={setFSecteur}>
@@ -807,7 +780,7 @@ export default function Etablissements() {
 
             {/* Activité */}
             <div>
-              <label className="text-[11px] font-medium text-gray-700 mb-1 block">
+              <label className="mb-1 block text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-400">
                 Activité
               </label>
               <Select value={fActivite} onValueChange={setFActivite}>
@@ -827,7 +800,7 @@ export default function Etablissements() {
 
             {/* Ville */}
             <div>
-              <label className="text-[11px] font-medium text-gray-700 mb-1 block">
+              <label className="mb-1 block text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-400">
                 Ville
               </label>
               <Select value={fVille} onValueChange={setFVille}>
@@ -856,20 +829,20 @@ export default function Etablissements() {
           className="gap-2 border-dashed border-gray-300 bg-white hover:bg-gray-50 shadow-sm"
           onClick={() => setQuickOpen((prev) => !prev)}
         >
-          <Plus className="h-4 w-4 text-blue-600" />
+          <Plus className="h-4 w-4 text-[#840404]" />
           <span className="text-sm">Ajout rapide</span>
         </Button>
       </div>
 
       {/* Bloc création rapide */}
       {quickOpen && (
-        <Card className="border border-blue-200 bg-blue-50/30 shadow-sm">
+        <Card className="border border-slate-200 bg-[#F8FAFC]">
           <CardContent className="p-4 space-y-4">
             {/* En-tête */}
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-blue-100">
-                  <Plus className="h-4 w-4 text-blue-600" />
+                <div className="grid h-8 w-8 place-items-center rounded-lg bg-[#F6E7E7]">
+                  <Plus className="h-4 w-4 text-[#840404]" />
                 </div>
                 <span className="font-semibold text-gray-900 text-sm">
                   Création rapide d'établissement
@@ -1169,7 +1142,7 @@ export default function Etablissements() {
                       size="sm"
                       onClick={handleQuickSave}
                       disabled={quickLoading || !quickForm.nom.trim()}
-                      className="h-9 flex-1 bg-blue-600 hover:bg-blue-700"
+                      className="h-9 flex-1 bg-[#840404] hover:bg-[#6f0303]"
                     >
                       {quickLoading ? "Création..." : "Créer"}
                     </Button>
@@ -1193,7 +1166,7 @@ export default function Etablissements() {
                   size="sm"
                   onClick={handleQuickSave}
                   disabled={quickLoading || !quickForm.nom.trim()}
-                  className="h-9 flex-1 bg-blue-600 hover:bg-blue-700"
+                  className="h-9 flex-1 bg-[#840404] hover:bg-[#6f0303]"
                 >
                   {quickLoading ? "Création..." : "Créer l'établissement"}
                 </Button>
@@ -1208,45 +1181,45 @@ export default function Etablissements() {
         <div className="overflow-auto">
           <div className="min-w-full">
             <Table>
-              <TableHeader className="sticky top-0 bg-gray-50 z-10">
+              <TableHeader className="sticky top-0 z-10 bg-[#F5F7FA]">
                 <TableRow className="border-b border-gray-200">
-                  <TableHead className="w-[300px] py-3 text-xs font-semibold uppercase tracking-wide text-gray-700 bg-gray-50 sticky left-0 z-20">
+                  <TableHead className="w-[300px] py-3 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500 bg-[#F5F7FA] sticky left-0 z-20">
                     <div className="flex items-center gap-2">
-                      <Building2 className="h-4 w-4 text-gray-500" />
+                      <Building2 className="h-3.5 w-3.5 text-slate-400" />
                       <span>Nom</span>
                     </div>
                   </TableHead>
-                  <TableHead className="py-3 text-xs font-semibold uppercase tracking-wide text-gray-700 bg-gray-50">
+                  <TableHead className="py-3 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500 bg-[#F5F7FA]">
                     <div className="flex items-center gap-2">
                       <Users className="h-4 w-4 text-gray-500" />
                       <span>Groupe</span>
                     </div>
                   </TableHead>
-                  <TableHead className="py-3 text-xs font-semibold uppercase tracking-wide text-gray-700 bg-gray-50">
+                  <TableHead className="py-3 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500 bg-[#F5F7FA]">
                     <div className="flex items-center gap-2">
                       <Layers className="h-4 w-4 text-gray-500" />
                       <span>Secteur</span>
                     </div>
                   </TableHead>
-                  <TableHead className="py-3 text-xs font-semibold uppercase tracking-wide text-gray-700 bg-gray-50">
+                  <TableHead className="py-3 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500 bg-[#F5F7FA]">
                     <div className="flex items-center gap-2">
                       <Briefcase className="h-4 w-4 text-gray-500" />
                       <span>Activité</span>
                     </div>
                   </TableHead>
-                  <TableHead className="py-3 text-xs font-semibold uppercase tracking-wide text-gray-700 bg-gray-50">
+                  <TableHead className="py-3 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500 bg-[#F5F7FA]">
                     <div className="flex items-center gap-2">
                       <MapPin className="h-4 w-4 text-gray-500" />
                       <span>Ville</span>
                     </div>
                   </TableHead>
-                  <TableHead className="py-3 text-xs font-semibold uppercase tracking-wide text-gray-700 bg-gray-50">
+                  <TableHead className="py-3 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500 bg-[#F5F7FA]">
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 text-gray-500" />
                       <span>Statut</span>
                     </div>
                   </TableHead>
-                  <TableHead className="w-[80px] py-3 text-xs font-semibold uppercase tracking-wide text-gray-700 bg-gray-50 sticky right-0 z-20">
+                  <TableHead className="w-[80px] py-3 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500 bg-[#F5F7FA] sticky right-0 z-20">
                     Actions
                   </TableHead>
                 </TableRow>
@@ -1256,7 +1229,7 @@ export default function Etablissements() {
                   <TableRow>
                     <TableCell colSpan={7} className="text-center py-8">
                       <div className="flex flex-col items-center justify-center">
-                        <div className="h-6 w-6 animate-spin rounded-full border-2 border-blue-600 border-t-transparent mb-2" />
+                        <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-700 border-t-transparent mb-2" />
                         <p className="text-gray-500 text-sm">Chargement...</p>
                       </div>
                     </TableCell>
@@ -1294,7 +1267,7 @@ export default function Etablissements() {
                             <Button
                               size="sm"
                               onClick={openNewSheet}
-                              className="gap-2 bg-blue-600 hover:bg-blue-700"
+                              className="gap-2 bg-[#840404] hover:bg-[#6f0303]"
                             >
                               <Plus className="h-3.5 w-3.5" />
                               Créer un prospect
