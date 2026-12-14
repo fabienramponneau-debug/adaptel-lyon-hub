@@ -17,7 +17,7 @@ interface LayoutProps {
 }
 
 const navItems = [
-  { label: "Dashboard", path: "/" },
+  { label: "Tableau de bord", path: "/" },
   { label: "Portefeuille", path: "/etablissements" },
   { label: "Carte", path: "/map" },      
   { label: "Prospection", path: "/prospection" },
@@ -113,7 +113,7 @@ export const Layout = ({ children }: LayoutProps) => {
                 className={cn(
                   "whitespace-nowrap rounded-lg px-3.5 py-1.5 text-[13px] font-bold text-slate-600 transition-colors hover:bg-white/70 hover:text-slate-900"
                 )}
-                activeClassName="!bg-[#1F2937] !text-white shadow-sm"
+                activeClassName="!bg-[#840404] !text-white shadow-sm"
               >
                 {item.label}
               </NavLink>
@@ -134,7 +134,7 @@ export const Layout = ({ children }: LayoutProps) => {
                   </span>
 
                   <Avatar className="h-8 w-8">
-                    <AvatarFallback className="bg-[#1F2937] text-[13px] font-extrabold text-white">
+                    <AvatarFallback className="bg-[#840404] text-[13px] font-extrabold text-white">
                       {initial}
                     </AvatarFallback>
                   </Avatar>

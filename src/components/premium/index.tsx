@@ -39,7 +39,7 @@ export function PageHeader({ icon, title, subtitle, actions }: { icon: ReactNode
   return (
     <header className="flex flex-wrap items-center justify-between gap-4">
       <div className="flex min-w-0 items-center gap-3.5">
-        <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#1F2937] text-white shadow-[0_6px_16px_-8px_rgba(31,41,55,0.6)] [&_svg]:h-5 [&_svg]:w-5">
+        <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#840404] text-white shadow-[0_6px_16px_-8px_rgba(132,4,4,0.55)] [&_svg]:h-5 [&_svg]:w-5">
           {icon}
         </span>
         <div className="min-w-0">

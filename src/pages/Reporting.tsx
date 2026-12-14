@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { BarChart3, Bell, Calendar, Target, TrendingUp } from "lucide-react";
 import { FilterBar, KpiCard, PageHeader, type Ton } from "@/components/premium";
+import type { Perimetre } from "@/lib/perimetre";
 import { loadCommercialMonthFacts, type CommercialMonthFacts } from "@/lib/current-month-facts";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,11 +29,18 @@ export default function Reporting() {
   const [month, setMonth] = useState("");
   const [revision, setRevision] = useState(0);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [vueAgence, setVueAgence] = useState(true);
   const isAdmin = currentRole === "admin";
   const detailUser = isAdmin ? selectedUserId !== "tous" : currentUserId;
   const periodCode = month && Number.isInteger(year) && year >= 2020 && year <= 2100 ? `${year}-${month}` : "";
 
   const commercialId = isAdmin ? (selectedUserId !== "tous" ? selectedUserId : null) : currentUserId;
+  const perimetre = useMemo<Perimetre>(() => commercialId ? { type: "commercial", userId: commercialId } : vueAgence ? { type: "agence" } : { type: "commerciaux" }, [commercialId, vueAgence]);
+  const valeurSelection = selectedUserId !== "tous" ? selectedUserId : vueAgence ? "agence" : "tous";
+  const choisirPerimetre = (valeur: string) => {
+    setVueAgence(valeur === "agence");
+    setSelectedUserId(valeur === "agence" ? "tous" : valeur);
+  };
 
   if (loadingUserView || !selectedUserId) return <p role="status" className="text-sm font-semibold text-slate-500">Chargement du pilotage…</p>;
 
@@ -40,7 +48,7 @@ export default function Reporting() {
     <main aria-label="Pilotage commercial" className="mx-auto w-full max-w-[1600px] min-w-0 space-y-6">
       <PageHeader icon={<BarChart3 />} title="Pilotage commercial" subtitle={isAdmin ? "Résultats, objectifs et primes de l’équipe commerciale" : "Vos résultats, vos objectifs et vos primes"} />
 
-      {commercialId && <CurrentMonthBlock userId={commercialId} />}
+      <CurrentMonthBlock perimetre={perimetre} />
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as FinancialTab)}>
         <TabsList aria-label="Rubriques du pilotage" className="flex-wrap justify-start">
@@ -48,8 +56,9 @@ export default function Reporting() {
         </TabsList>
         <FilterBar className="my-4">
           {isAdmin && <div className="w-full max-w-56 space-y-1">
-            <Label htmlFor="reporting-commercial" className={labelStyle}>Commercial</Label>
-            <select id="reporting-commercial" className={selectStyle} value={selectedUserId} onChange={(event) => setSelectedUserId(event.target.value)}>
+            <Label htmlFor="reporting-commercial" className={labelStyle}>Périmètre</Label>
+            <select id="reporting-commercial" className={selectStyle} value={valeurSelection} onChange={(event) => choisirPerimetre(event.target.value)}>
+              <option value="agence">Agence · toute l’activité</option>
               <option value="tous">Tous les commerciaux</option>
               {users.map((user) => <option value={user.id} key={user.id}>{user.label}</option>)}
             </select>
@@ -72,7 +81,7 @@ export default function Reporting() {
         </FilterBar>
 
         <TabsContent value={tab} className="space-y-5">
-          <FinancialReportingSection year={year} month={month} tab={tab} revision={revision} />
+          <FinancialReportingSection year={year} month={month} tab={tab} revision={revision} perimetre={perimetre} />
           {tab === "activity" && <details className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]" open={detailOpen}
             onToggle={(event) => setDetailOpen(event.currentTarget.open)}>
             <summary className="cursor-pointer text-[13.5px] font-black text-slate-800">Détail récent du portefeuille et de l’activité</summary>
@@ -90,21 +99,23 @@ export default function Reporting() {
   );
 }
 
-function CurrentMonthBlock({ userId }: { userId: string }) {
+function CurrentMonthBlock({ perimetre }: { perimetre: Perimetre }) {
+  const cle = perimetre.type === "commercial" ? perimetre.userId : perimetre.type;
   const [facts, setFacts] = useState<CommercialMonthFacts | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setFacts(null);
     setFailed(false);
-    void loadCommercialMonthFacts(userId).then((next) => {
+    void loadCommercialMonthFacts(perimetre).then((next) => {
       if (!cancelled) setFacts(next);
     }).catch((error) => {
       console.error("Impossible de charger le mois en cours", error);
       if (!cancelled) setFailed(true);
     });
     return () => { cancelled = true; };
-  }, [userId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cle]);
   const monthLabel = new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
   const actions = !facts ? "…" : facts.actionsDone === "error" || !facts.actionsReady
     ? "Indisponible"
@@ -117,7 +128,7 @@ function CurrentMonthBlock({ userId }: { userId: string }) {
   ];
   return (
     <section className="space-y-3" aria-label="Mois en cours">
-      <h2 className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-400">Mois en cours · <span className="capitalize">{monthLabel}</span></h2>
+      <h2 className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-400">Mois en cours · <span className="capitalize">{monthLabel}</span>{perimetre.type === "agence" ? " · Agence, toute l’activité" : perimetre.type === "commerciaux" ? " · Tous les commerciaux" : ""}</h2>
       {failed && <p role="alert" className="text-sm text-slate-600">Impossible de charger le mois en cours.</p>}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((item) => <KpiCard key={item.label} label={item.label} value={item.value} sublabel={item.note} icon={item.icon} tone={item.tone} />)}

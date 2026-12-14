@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
 const menuItems = [
-  { title: "Dashboard", url: "/", icon: LayoutDashboard },
+  { title: "Tableau de bord", url: "/", icon: LayoutDashboard },
   { title: "Établissements", url: "/etablissements", icon: Building2 },
   { title: "Prospection", url: "/prospection", icon: Calendar },
   { title: "Reporting", url: "/reporting", icon: BarChart3 },

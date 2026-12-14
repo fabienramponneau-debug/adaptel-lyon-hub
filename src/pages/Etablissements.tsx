@@ -590,7 +590,7 @@ export default function Etablissements() {
             variant={portfolioView === "mine" ? "default" : "ghost"}
             className={
               portfolioView === "mine"
-                ? "rounded-lg bg-[#1F2937] font-bold hover:bg-[#111827]"
+                ? "rounded-lg bg-[#840404] font-bold hover:bg-[#6f0303]"
                 : "rounded-lg font-semibold text-slate-600"
             }
             onClick={() => setPortfolioView("mine")}
@@ -604,7 +604,7 @@ export default function Etablissements() {
             variant={portfolioView === "history" ? "default" : "ghost"}
             className={
               portfolioView === "history"
-                ? "rounded-lg bg-[#1F2937] font-bold hover:bg-[#111827]"
+                ? "rounded-lg bg-[#840404] font-bold hover:bg-[#6f0303]"
                 : "rounded-lg font-semibold text-slate-600"
             }
             onClick={() => setPortfolioView("history")}
@@ -687,7 +687,7 @@ export default function Etablissements() {
                 variant={fStatut === "prospect" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "prospect"
-                    ? "bg-[#1F2937] hover:bg-[#111827] text-white border-[#1F2937] font-bold"
+                    ? "bg-[#840404] hover:bg-[#6f0303] text-white border-[#840404] font-bold"
                     : "bg-white border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 }`}
                 onClick={() => setFStatut("prospect")}
@@ -700,7 +700,7 @@ export default function Etablissements() {
                 variant={fStatut === "client" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "client"
-                    ? "bg-[#1F2937] hover:bg-[#111827] text-white border-[#1F2937] font-bold"
+                    ? "bg-[#840404] hover:bg-[#6f0303] text-white border-[#840404] font-bold"
                     : "bg-white border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 }`}
                 onClick={() => setFStatut("client")}
@@ -713,7 +713,7 @@ export default function Etablissements() {
                 variant={fStatut === "ancien_client" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "ancien_client"
-                    ? "bg-[#1F2937] hover:bg-[#111827] text-white border-[#1F2937] font-bold"
+                    ? "bg-[#840404] hover:bg-[#6f0303] text-white border-[#840404] font-bold"
                     : "bg-white border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 }`}
                 onClick={() => setFStatut("ancien_client")}
@@ -726,7 +726,7 @@ export default function Etablissements() {
                 variant={fStatut === "archived" ? "default" : "outline"}
                 className={`h-9 flex-1 px-3 text-xs ${
                   fStatut === "archived"
-                    ? "bg-[#1F2937] hover:bg-[#111827] text-white border-[#1F2937] font-bold"
+                    ? "bg-[#840404] hover:bg-[#6f0303] text-white border-[#840404] font-bold"
                     : "bg-white border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 }`}
                 onClick={() => setFStatut("archived")}
