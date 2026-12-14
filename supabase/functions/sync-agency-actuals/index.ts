@@ -396,9 +396,10 @@ Deno.serve(async (request) => {
       const confirmedAt = clean(actual?.confirmedAt);
       const link = linkByAgencyId.get(agencyClientId);
       const key = `${agencyClientId}|${periodCode}`;
-      if (!link || receivedKeys.has(key) || !validPeriod(periodCode) || !Number.isFinite(revenue) || revenue < 0
+      // Un avoir Tempo peut donner un CA ou des heures négatifs : on garde le signe de l'export.
+      if (!link || receivedKeys.has(key) || !validPeriod(periodCode) || !Number.isFinite(revenue)
         || !Number.isFinite(marginBeforeCet) || !Number.isFinite(marginAfterCet)
-        || !Number.isFinite(hoursBilled) || hoursBilled < 0
+        || !Number.isFinite(hoursBilled)
         || !Number.isFinite(Date.parse(confirmedAt))
         || periodCode < fromPeriod || periodCode > toPeriod) {
         skippedInvalid += 1;
