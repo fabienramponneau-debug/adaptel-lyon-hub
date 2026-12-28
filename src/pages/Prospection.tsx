@@ -21,6 +21,7 @@ import {
   MapPin,
   Calendar as CalendarIcon,
   Bell,
+  FileSignature,
   Lightbulb,
   Target,
   X,
@@ -39,6 +40,7 @@ import {
 import { ActionForm } from "@/components/ActionForm";
 import { SuggestionCard } from "@/components/SuggestionCard";
 import { SuggestionForm } from "@/components/SuggestionForm";
+import { ConventionsListe, useConventions } from "@/components/ConventionsSuivi";
 import { EstablishmentSheet } from "@/components/EstablishmentSheet";
 import { useUserView } from "@/contexts/UserViewContext"; // Import du contexte UserView
 
@@ -87,9 +89,13 @@ const Prospection = () => {
     ("phoning" | "mailing" | "visite" | "rdv")[]
   >(["phoning", "mailing", "visite", "rdv"]);
 
-  const [tab, setTab] = useState<"calendar" | "suggestions" | "reminders">(
+  const [tab, setTab] = useState<"calendar" | "suggestions" | "reminders" | "conventions">(
     "calendar"
   );
+
+  const conventions = useConventions(null, !loadingUserView && !!selectedUserId);
+  const conventionsVisibles = conventions.items.filter((item) => isGlobalView || item.commercialId === selectedUserId);
+  const conventionsARelancer = conventionsVisibles.filter((item) => item.toFollowUp).length;
 
   // Fonction pour appliquer le filtre utilisateur
   const applyUserFilter = (query: any) => {
@@ -422,7 +428,7 @@ const Prospection = () => {
     <div className="mx-auto w-full max-w-[1600px] space-y-6">
       <PageHeader icon={<Target />} title="Prospection" subtitle="Préparez et visualisez vos actions de prospection sur deux semaines" />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as "calendar" | "suggestions" | "reminders")} className="w-full space-y-4">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as "calendar" | "suggestions" | "reminders" | "conventions")} className="w-full space-y-4">
         <TabsList>
           <TabsTrigger value="calendar">Calendrier</TabsTrigger>
           <TabsTrigger value="suggestions" className="gap-2">
@@ -432,6 +438,10 @@ const Prospection = () => {
           <TabsTrigger value="reminders" className="gap-2">
             Rappels
             {activeRemindersCount > 0 && <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#F0A24B] px-1.5 text-[11px] font-extrabold text-white">{activeRemindersCount}</span>}
+          </TabsTrigger>
+          <TabsTrigger value="conventions" className="gap-2">
+            Conventions
+            {conventionsARelancer > 0 && <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#F0A24B] px-1.5 text-[11px] font-extrabold text-white">{conventionsARelancer}</span>}
           </TabsTrigger>
         </TabsList>
 
@@ -452,6 +462,13 @@ const Prospection = () => {
           <SectionPanel icon={<Bell />} title="Rappels à traiter" subtitle="Relances programmées sur vos établissements"
             actions={activeRemindersCount > 0 ? <CountPill dark>{activeRemindersCount}</CountPill> : undefined}>
             {renderRemindersList()}
+          </SectionPanel>
+        </TabsContent>
+
+        <TabsContent value="conventions" className="mt-0">
+          <SectionPanel icon={<FileSignature />} title="Suivi des conventions" subtitle="Envoyées, signées et à relancer"
+            actions={conventionsVisibles.length > 0 ? <CountPill dark>{conventionsVisibles.length}</CountPill> : undefined}>
+            <ConventionsListe items={conventionsVisibles} loading={conventions.loading} error={conventions.error} onRetry={conventions.recharger} onOpen={openEstablishment} />
           </SectionPanel>
         </TabsContent>
       </Tabs>

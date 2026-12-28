@@ -132,6 +132,35 @@ Deno.serve(async (request) => {
       return json({ clients: Array.isArray(agencyResponse.body?.clients) ? agencyResponse.body.clients : [] });
     }
 
+    // Suivi des conventions : l'agence renvoie l'état des dossiers, le CRM ne garde que les fiches visibles par l'appelant.
+    if (operation === "list_conventions") {
+      const establishmentId = clean(body?.establishmentId);
+      if (establishmentId && !validUuid(establishmentId)) return json({ error: "Fiche CRM invalide." }, 400);
+      const agencyResponse = await callAgency("list_conventions", {});
+      if (!agencyResponse.ok) return json({ error: agencyResponse.body?.error ?? "Suivi des conventions indisponible." }, agencyResponse.status);
+      const conventions = Array.isArray(agencyResponse.body?.conventions) ? agencyResponse.body.conventions : [];
+      const visible = [];
+      const collect = async (column: string, values: string[]) => {
+        for (const ids of chunk([...new Set(values.filter(validUuid))], 100)) {
+          let query = callerClient.from("establishments").select("id, nom, commercial_id, agency_client_id").in(column, ids);
+          if (establishmentId) query = query.eq("id", establishmentId);
+          const { data, error } = await query;
+          if (error) throw error;
+          visible.push(...(data ?? []));
+        }
+      };
+      await collect("id", conventions.map((item) => clean(item?.crmEstablishmentId)));
+      await collect("agency_client_id", conventions.map((item) => clean(item?.agencyClientId)));
+      const byId = new Map(visible.map((item) => [item.id, item]));
+      const byAgencyId = new Map(visible.filter((item) => item.agency_client_id).map((item) => [item.agency_client_id, item]));
+      return json({ conventions: conventions.flatMap((item) => {
+        const establishment = byId.get(item.crmEstablishmentId) ?? byAgencyId.get(item.agencyClientId);
+        return establishment
+          ? [{ ...item, establishmentId: establishment.id, establishmentName: establishment.nom, commercialId: establishment.commercial_id }]
+          : [];
+      }) });
+    }
+
     if (operation === "link_agency_client") {
       const establishmentId = clean(body?.establishmentId);
       const agencyClientId = clean(body?.agencyClientId);

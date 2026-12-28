@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useUserView } from "@/contexts/UserViewContext";
 import { EstablishmentHeader } from "./EstablishmentHeader";
 import EstablishmentContacts from "./EstablishmentContacts";
+import { ConventionsFiche } from "./ConventionsSuivi";
 import { EstablishmentTimeline } from "./EstablishmentTimeline";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -1342,6 +1343,8 @@ export const EstablishmentSheet = ({
                     </SelectContent>
                   </Select>
                 </div>
+
+                {currentEstablishmentId && <ConventionsFiche establishmentId={currentEstablishmentId} />}
 
                 {/* Timeline */}
                 {currentEstablishmentId && (
